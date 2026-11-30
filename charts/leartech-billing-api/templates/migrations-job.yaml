@@ -30,12 +30,10 @@ spec:
             memory: 64Mi
           limits:
             memory: 128Mi
-        args:
-        - postgres
-        - $(DATABASE_URL)
-        - up
         env:
-        - name: DATABASE_URL
+        - name: GOOSE_DRIVER
+          value: postgres
+        - name: GOOSE_DBSTRING
           valueFrom:
             secretKeyRef:
               name: {{ .Values.database.secretName }}
