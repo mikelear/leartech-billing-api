@@ -69,6 +69,12 @@ spec:
           value: {{ .Values.subscription.apiUrl | default "" | quote }}
         - name: LEARTECH_SUBSCRIPTION_API_AUDIENCE
           value: {{ .Values.subscription.apiAudience | default "leartech-subscription-service" | quote }}
+        {{- if .Values.maestro.baseURL }}
+        - name: LEARTECH_MAESTRO_BASE_URL
+          value: {{ .Values.maestro.baseURL | quote }}
+        - name: LEARTECH_MAESTRO_AUDIENCE
+          value: {{ .Values.maestro.audience | default "leartech-maestro-service" | quote }}
+        {{- end }}
         {{- end }}
         # NO CLIENT CREDENTIALS ARE MOUNTED, DELIBERATELY.
         - name: LEARTECH_CORS_ALLOWED_ORIGINS

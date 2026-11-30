@@ -42,6 +42,12 @@ type Config struct {
 	ServiceAudience          string // this service's own audience (s2s token iss side)
 	SubscriptionAPIURL       string // subscription-api base URL
 	SubscriptionAPIAudience  string // the audience subscription-api enforces
+
+	// Maestro announce (outbound) — billing-api emits billing.order.paid. Optional;
+	// unset = no event emitted (orders still complete). Reuses the subscription s2s
+	// client credentials; the announce audience is Maestro's.
+	MaestroBaseURL  string
+	MaestroAudience string
 }
 
 // Load reads the environment and returns a populated Config.
@@ -66,6 +72,9 @@ func Load() *Config {
 		ServiceAudience:          def(os.Getenv("LEARTECH_AUTH_AUDIENCE"), "leartech-billing-service"),
 		SubscriptionAPIURL:       os.Getenv("LEARTECH_SUBSCRIPTION_API_URL"),
 		SubscriptionAPIAudience:  def(os.Getenv("LEARTECH_SUBSCRIPTION_API_AUDIENCE"), "leartech-subscription-service"),
+
+		MaestroBaseURL:  os.Getenv("LEARTECH_MAESTRO_BASE_URL"),
+		MaestroAudience: def(os.Getenv("LEARTECH_MAESTRO_AUDIENCE"), "leartech-maestro-service"),
 	}
 }
 
