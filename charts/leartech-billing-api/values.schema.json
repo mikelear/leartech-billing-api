@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "title": "leartech-billing-api values",
+  "type": "object",
+  "properties": {
+    "image": {
+      "type": "object",
+      "properties": {
+        "repository": { "type": "string" },
+        "tag": { "type": "string" },
+        "pullPolicy": { "type": "string" }
+      }
+    },
+    "auth": {
+      "type": "object",
+      "description": "Inbound verifier config. Resource server — no client credentials.",
+      "properties": {
+        "audience": { "type": "string", "description": "LEARTECH_AUTH_AUDIENCE (RFC 8707)." },
+        "serverUrl": { "type": "string", "description": "LEARTECH_AUTH_ISSUER. Per-cluster from the helmfiles overlay; empty = routes fail-closed." },
+        "extraAcceptedAudiences": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "subscription": {
+      "type": "object",
+      "description": "s2s to subscription-api — assign_plan on a paid order. Empty clientSecretName = orders complete locally.",
+      "properties": {
+        "clientSecretName": { "type": "string" },
+        "clientSecretKey": { "type": "string" },
+        "clientId": { "type": "string" },
+        "hydraPublicUrl": { "type": "string" },
+        "apiUrl": { "type": "string" },
+        "apiAudience": { "type": "string" }
+      }
+    },
+    "database": {
+      "type": "object",
+      "description": "Postgres DSN via ESO. Empty secretName = DB-less preview.",
+      "properties": {
+        "secretName": { "type": "string" },
+        "secretKey": { "type": "string" }
+      }
+    },
+    "migrations": {
+      "type": "object",
+      "description": "goose migrations Job; opt-in (enabled + a database secret).",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "image": {
+          "type": "object",
+          "properties": {
+            "repository": { "type": "string" },
+            "tag": { "type": "string" }
+          }
+        }
+      }
+    },
+    "cors": {
+      "type": "object",
+      "properties": {
+        "allowedOrigins": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "config": {
+      "type": "object",
+      "properties": {
+        "cluster": { "type": "string" },
+        "logLevel": { "type": "string" },
+        "logFormat": { "type": "string" }
+      }
+    },
+    "tracing": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "endpoint": { "type": "string" }
+      }
+    },
+    "serviceAccount": {
+      "type": "object",
+      "properties": {
+        "create": { "type": "boolean" },
+        "name": { "type": "string" },
+        "annotations": { "type": "object" }
+      }
+    },
+    "service": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "type": { "type": "string" },
+        "port": { "type": "integer" },
+        "externalPort": { "type": "integer" }
+      }
+    }
+  }
+}

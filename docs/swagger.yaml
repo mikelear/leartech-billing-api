@@ -1,0 +1,49 @@
+info:
+  contact: {}
+  description: Orders (one per cluster) + the pay->provision transition. A Payment
+    Admin buys a cluster; on a succeeded payment intent billing-api calls subscription-api
+    to assign the plan. Every /api/v1/* route requires an RFC 8707 audience-bound
+    bearer token; reads gate on leartechapi:billing:read and writes on leartechapi:billing:write;
+    every route is tenant-fenced to the caller's token tenant.
+  license:
+    name: Apache 2.0
+    url: http://www.apache.org/licenses/LICENSE-2.0.html
+  title: Leartech Billing API
+  version: 0.0.1
+paths:
+  /health/live:
+    get:
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Liveness probe
+      tags:
+      - health
+  /health/ready:
+    get:
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Readiness probe
+      tags:
+      - health
+securityDefinitions:
+  BearerAuth:
+    in: header
+    name: Authorization
+    type: apiKey
+swagger: "2.0"

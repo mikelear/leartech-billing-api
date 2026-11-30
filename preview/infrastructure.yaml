@@ -1,0 +1,15 @@
+mongodb:
+  enabled: false
+redis:
+  enabled: false
+
+clients:
+  - id: leartech-billing-api-e2e
+    secret: preview-only
+    scope: leartechapi:artifact:read leartechapi:artifact:write
+    audiences:
+      - leartech-billing-api
+    kubernetesSecret:
+      name: subscription-api-e2e-oauth
+      clientIdKey: CLIENT_ID
+      clientSecretKey: CLIENT_SECRET
