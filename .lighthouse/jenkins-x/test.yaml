@@ -1,0 +1,60 @@
+apiVersion: tekton.dev/v1beta1
+kind: PipelineRun
+metadata:
+  creationTimestamp: null
+  name: test
+spec:
+  pipelineSpec:
+    tasks:
+    - name: go-test
+      resources: {}
+      taskSpec:
+        metadata: {}
+        stepTemplate:
+          name: ""
+          resources: {}
+          workingDir: /workspace/source
+          env:
+          - name: HOME
+            value: /tekton/home
+          - name: CLUSTER_ID
+            valueFrom:
+              configMapKeyRef:
+                name: jx-cluster-config
+                key: CLUSTER_ID
+                optional: true
+          envFrom:
+          - secretRef:
+              name: jx-boot-job-env-vars
+              optional: true
+        steps:
+        - image: uses:jenkins-x/jx3-pipeline-catalog/tasks/git-clone/git-clone-pr.yaml@versionStream
+          name: ""
+          resources: {}
+        - image: golang:1.27
+          name: go-test
+          resources:
+            requests:
+              cpu: 400m
+              memory: 512Mi
+          script: |
+            set -eo pipefail
+            echo "=== go build ./... (compile check) ==="
+            go build ./...
+            echo
+            echo "=== go vet ./... ==="
+            go vet ./...
+            echo
+            echo "=== go test ./... (no -race; see stepTemplate comment) ==="
+            go test ./... -count=1 -timeout=10m
+            echo
+            echo "PASS: all tests green"
+  podTemplate:
+    tolerations:
+    - key: sku
+      operator: Equal
+      value: build
+      effect: NoSchedule
+  serviceAccountName: tekton-bot
+  timeout: 1h0m0s
+status: {}

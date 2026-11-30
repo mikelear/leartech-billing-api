@@ -1,0 +1,46 @@
+environments:
+  default:
+    values:
+    - jx-values.yaml
+---
+helmDefaults:
+  timeout: 600
+repositories:
+- name: jx3
+  url: https://jenkins-x-charts.github.io/repo
+
+- name: leartech
+  url: {{ .Values.jxRequirements.cluster.chartRepository }}
+  oci: true
+
+{{- $namespace := requiredEnv "PREVIEW_NAMESPACE" }}
+{{- $appName := requiredEnv "APP_NAME" }}
+
+releases:
+- chart: leartech/leartech-preview-infrastructure
+  name: preview-infrastructure
+  version: 0.0.14
+  namespace: '{{ $namespace }}'
+  values:
+  - infrastructure.yaml
+
+- chart: jx3/jx-verify
+  name: jx-verify
+  namespace: '{{ $namespace }}'
+
+- chart: '../charts/{{ $appName }}'
+  name: preview
+  wait: true
+  createNamespace: true
+  namespace: '{{ $namespace }}'
+  needs:
+  - preview-infrastructure
+  values:
+  - jx-values.yaml
+  - values.yaml.gotmpl
+  set:
+  - name: database.enabled
+    value: false
+  - name: migrations.enabled
+    value: false
+

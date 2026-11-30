@@ -1,0 +1,5 @@
+.jx/variables.sh
+.golangci.merged.yml
+.leartech-go.mk
+
+charts/*/charts/*.tgz

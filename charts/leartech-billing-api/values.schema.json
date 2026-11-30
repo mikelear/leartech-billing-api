@@ -1,0 +1,262 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "leartech-artifact-api values",
+  "type": "object",
+  "required": [
+    "image",
+    "auth"
+  ],
+  "properties": {
+    "nameOverride": {
+      "type": "string"
+    },
+    "fullnameOverride": {
+      "type": "string"
+    },
+    "image": {
+      "type": "object",
+      "required": [
+        "repository",
+        "tag"
+      ],
+      "properties": {
+        "repository": {
+          "type": "string"
+        },
+        "tag": {
+          "type": "string"
+        },
+        "pullPolicy": {
+          "type": "string",
+          "enum": [
+            "Always",
+            "IfNotPresent",
+            "Never"
+          ]
+        }
+      }
+    },
+    "replicaCount": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "serviceAccount": {
+      "type": "object",
+      "properties": {
+        "create": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "annotations": {
+          "type": "object"
+        }
+      }
+    },
+    "service": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "ClusterIP",
+            "NodePort",
+            "LoadBalancer"
+          ]
+        },
+        "port": {
+          "type": "integer"
+        },
+        "externalPort": {
+          "type": "integer"
+        }
+      }
+    },
+    "ingress": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "className": {
+          "type": "string"
+        },
+        "classAnnotation": {
+          "type": "string"
+        },
+        "annotations": {
+          "type": "object"
+        },
+        "pathType": {
+          "type": "string"
+        },
+        "labels": {
+          "type": "object"
+        },
+        "hosts": {
+          "type": "array"
+        },
+        "tls": {
+          "type": "array"
+        }
+      }
+    },
+    "jxRequirements": {
+      "type": "object",
+      "properties": {
+        "ingress": {
+          "type": "object"
+        }
+      }
+    },
+    "knativeDeploy": {
+      "type": "boolean"
+    },
+    "config": {
+      "type": "object",
+      "properties": {
+        "cluster": {
+          "type": "string"
+        },
+        "logLevel": {
+          "type": "string",
+          "enum": [
+            "trace",
+            "debug",
+            "info",
+            "warn",
+            "error"
+          ]
+        },
+        "logFormat": {
+          "type": "string",
+          "enum": [
+            "json",
+            "console"
+          ],
+          "description": "LOG_FORMAT env — json (default in-cluster, Loki-parseable) or console (local dev)."
+        }
+      }
+    },
+    "tracing": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "endpoint": {
+          "type": "string"
+        }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "properties": {
+        "create": {
+          "type": "boolean"
+        },
+        "rules": {
+          "type": "array",
+          "description": "Namespace-scoped Role rules (release namespace). Use for namespace-scoped CRDs (Plan, AgentRun)."
+        },
+        "clusterRules": {
+          "type": "array",
+          "description": "Cluster-scoped ClusterRole rules. Use for cluster-scoped CRDs (AgentType). READ-ONLY only."
+        }
+      }
+    },
+    "auth": {
+      "type": "object",
+      "required": [
+        "audience"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "INERT and IGNORED. Was the master toggle for the /api/v1/artifacts* bearer middleware; false made it a pass-through AND skipped every RequireScope check. Removed because a switch that turns authorisation off is a switch that will eventually be off on the cluster where it matters. Retained in the schema ONLY so an overlay that still sets it renders instead of failing; setting it has NO EFFECT. Remove it from overlays.",
+          "deprecated": true
+        },
+        "audience": {
+          "type": "string"
+        },
+        "serverUrl": {
+          "type": "string",
+          "description": "Hydra ISSUER, rendered as LEARTECH_AUTH_ISSUER. PUBLIC — supplied per-cluster by the helmfiles overlay (gcp and az differ, so never a shared default). Must be the issuer the token claims, not merely a reachable JWKS host: go-common v1.x enforces RFC 7519 4.1.1 on every request. Empty = declared absence; the pod starts and /api/v1/artifacts* fails CLOSED, never a pass-through."
+        },
+        "clientId": {
+          "type": "string",
+          "description": "INERT and IGNORED. This service is a pure OAuth2 resource server: it verifies inbound tokens with issuer+audience and requests none, so it mounts no credential and reads no secret. Declared here ONLY so an overlay that still sets it renders instead of failing validation on upgrade; setting it has NO EFFECT. Remove it from overlays. Do NOT delete the backend-service-oauth Secret itself — it is owned by the OAuth2Client operator and shared with other consumers.",
+          "deprecated": true
+        },
+        "secretName": {
+          "type": "string",
+          "description": "INERT and IGNORED. This service is a pure OAuth2 resource server: it verifies inbound tokens with issuer+audience and requests none, so it mounts no credential and reads no secret. Declared here ONLY so an overlay that still sets it renders instead of failing validation on upgrade; setting it has NO EFFECT. Remove it from overlays. Do NOT delete the backend-service-oauth Secret itself — it is owned by the OAuth2Client operator and shared with other consumers.",
+          "deprecated": true
+        }
+      }
+    },
+    "github": {
+      "type": "object",
+      "properties": {
+        "secretName": {
+          "type": "string"
+        },
+        "secretKey": {
+          "type": "string"
+        }
+      }
+    },
+    "gcs": {
+      "type": "object",
+      "description": "Google Cloud Storage backend for the artifact object layout. The service fail-fast-refuses to start when bucket/project are empty.",
+      "properties": {
+        "bucket": {
+          "type": "string",
+          "description": "ARTIFACT_GCS_BUCKET — the GCS bucket holding artifact/<guid>/<rev>/…"
+        },
+        "project": {
+          "type": "string",
+          "description": "ARTIFACT_GCS_PROJECT — the GCP project id that owns the bucket."
+        },
+        "secretName": {
+          "type": "string",
+          "description": "Kubernetes Secret name carrying the service-account key JSON. Empty = no volume mount and no GOOGLE_APPLICATION_CREDENTIALS; signing then needs gcs.signerEmail."
+        },
+        "secretKey": {
+          "type": "string",
+          "description": "Key within secretName that holds the SA key JSON."
+        },
+        "mountPath": {
+          "type": "string",
+          "description": "Container path where the SA-key secret is projected. GOOGLE_APPLICATION_CREDENTIALS is set to <mountPath>/<secretKey>."
+        },
+        "signerEmail": {
+          "type": "string",
+          "description": "ARTIFACT_GCS_SIGNER_EMAIL — the GSA that signs V4 URLs via iam.signBlob. When set, no service-account key file is needed. Empty keeps signing local off the mounted key."
+        }
+      }
+    },
+    "probes": {
+      "type": "object"
+    },
+    "resources": {
+      "type": "object"
+    },
+    "podAnnotations": {
+      "type": "object"
+    },
+    "nodeSelector": {
+      "type": "object"
+    },
+    "tolerations": {
+      "type": "array"
+    },
+    "affinity": {
+      "type": "object"
+    }
+  }
+}
