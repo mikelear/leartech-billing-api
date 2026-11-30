@@ -93,6 +93,10 @@ func run() error {
 			ClientSecret:   cfg.SubscriptionClientSecret,
 			TargetAudience: cfg.SubscriptionAPIAudience,
 			Audience:       cfg.ServiceAudience,
+			// assign_plan hits subscription-api's writeGate, so the s2s token must carry
+			// leartechapi:subscriptions:write (the billing client is granted it in the
+			// authgraph); internal_services alone 403s.
+			OutboundScopes: []string{"leartechapi.internal_services", "leartechapi:subscriptions:write"},
 		})
 		if err != nil {
 			return fmt.Errorf("build subscription s2s client: %w", err)
