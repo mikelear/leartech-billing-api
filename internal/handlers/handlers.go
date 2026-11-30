@@ -11,6 +11,7 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"github.com/rs/zerolog/log"
 
 	"github.com/mikelear/leartech-go-common/pkg/auth"
 
@@ -113,7 +114,12 @@ func (h *Handler) createOrder(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	if existing, _ := h.store.GetOrderByCluster(ctx, tenant, req.ClusterName); existing != nil {
+	existing, err := h.store.GetOrderByCluster(ctx, tenant, req.ClusterName)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
+		return
+	}
+	if existing != nil {
 		c.JSON(http.StatusConflict, gin.H{"error": "an order already exists for this cluster"})
 		return
 	}
@@ -172,35 +178,53 @@ func (h *Handler) payOrder(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "create intent"})
 		return
 	}
-	res, err := h.provider.Charge(ctx, payments.Charge{OrderID: o.ID, AmountMicros: o.AmountMicros, Currency: o.Currency})
-	if err != nil || res.Status != store.IntentSucceeded {
-		_ = h.store.SetIntentStatus(ctx, intent.ID, store.IntentFailed, "")
-		_ = h.store.SetOrderStatus(ctx, o.ID, store.OrderFailed)
+	res, chargeErr := h.provider.Charge(ctx, payments.Charge{OrderID: o.ID, AmountMicros: o.AmountMicros, Currency: o.Currency})
+	if chargeErr != nil || res.Status != store.IntentSucceeded {
+		logIfErr(h.store.SetIntentStatus(ctx, intent.ID, store.IntentFailed, ""), "mark intent failed", o.ID)
+		logIfErr(h.store.SetOrderStatus(ctx, o.ID, store.OrderFailed), "mark order failed", o.ID)
 		c.JSON(http.StatusPaymentRequired, gin.H{"error": "payment failed"})
 		return
 	}
-	_ = h.store.SetIntentStatus(ctx, intent.ID, store.IntentSucceeded, res.ProviderRef)
+	logIfErr(h.store.SetIntentStatus(ctx, intent.ID, store.IntentSucceeded, res.ProviderRef), "mark intent succeeded", o.ID)
 
 	// Entitlement: tell subscription-api to assign the plan to this cluster. A Noop
 	// client (dev/preview) is a no-op, so the order still completes.
 	if err := h.subs.AssignPlan(ctx, subscription.AssignRequest{
 		TenantID: tenant, ClusterName: o.ClusterName, PlanCode: o.PlanCode, Source: "self_serve",
 	}); err != nil {
-		_ = h.store.SetOrderStatus(ctx, o.ID, store.OrderFailed)
+		logIfErr(h.store.SetOrderStatus(ctx, o.ID, store.OrderFailed), "mark order failed", o.ID)
+		log.Error().Err(err).Str("order", o.ID).Msg("billing: assign_plan failed; order left failed")
 		c.JSON(http.StatusBadGateway, gin.H{"error": "entitlement failed"})
 		return
 	}
 
 	// If the order carried a promotion, grant it on the subscription (boosts budget).
 	if o.PromoCode != "" {
-		_ = h.subs.GrantPromo(ctx, subscription.GrantPromoRequest{
+		if err := h.subs.GrantPromo(ctx, subscription.GrantPromoRequest{
 			TenantID: tenant, ClusterName: o.ClusterName, Code: o.PromoCode,
-		})
+		}); err != nil {
+			// The plan is already assigned; a promo-grant failure is logged, not fatal.
+			log.Warn().Err(err).Str("order", o.ID).Str("promo", o.PromoCode).Msg("billing: grant_promo failed")
+		}
 	}
 
-	_ = h.store.SetOrderStatus(ctx, o.ID, store.OrderPaid)
+	if err := h.store.SetOrderStatus(ctx, o.ID, store.OrderPaid); err != nil {
+		// Payment taken and plan assigned, but the paid status write failed — surface
+		// it so the inconsistency is visible rather than a silent success.
+		log.Error().Err(err).Str("order", o.ID).Msg("billing: charged + assigned but failed to mark order paid")
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "order paid but status write failed"})
+		return
+	}
 	o.Status = store.OrderPaid
 	c.JSON(http.StatusOK, o)
+}
+
+// logIfErr logs a non-nil error from a best-effort status write with the order id,
+// so a failed write after a charge is visible rather than silently discarded.
+func logIfErr(err error, what, orderID string) {
+	if err != nil {
+		log.Error().Err(err).Str("order", orderID).Msgf("billing: %s", what)
+	}
 }
 
 // planAmountMicros is the preview price list. Enterprise is quoted ("contact

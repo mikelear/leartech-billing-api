@@ -96,7 +96,7 @@ func run() error {
 		if err != nil {
 			return fmt.Errorf("build subscription s2s client: %w", err)
 		}
-		subs = &subscription.HTTPClient{BaseURL: cfg.SubscriptionAPIURL, HTTP: http.DefaultClient, Auth: sc}
+		subs = &subscription.HTTPClient{BaseURL: cfg.SubscriptionAPIURL, HTTP: &http.Client{Timeout: 10 * time.Second}, Auth: sc}
 		log.Info().Str("subscription_api", cfg.SubscriptionAPIURL).Msg("subscription-api wired (s2s)")
 	} else {
 		log.Info().Msg("subscription-api call disabled (no s2s creds / url) — orders complete locally")

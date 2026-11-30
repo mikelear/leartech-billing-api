@@ -9,7 +9,7 @@ image:
 replicaCount: 2
 
 serviceAccount:
-  # /plans* RBAC (see rbac.yaml) — running as the namespace's `default` SA
+  # RBAC (see rbac.yaml) — running as the namespace's `default` SA
   create: true
   name: ""
   annotations: {}
@@ -55,13 +55,13 @@ tracing:
   enabled: true
   endpoint: tempo.jx-observability:4318
 
-# RBAC — the artifact API talks to Google Cloud Storage over signed URLs,
+# RBAC — billing-api needs no special RBAC beyond a service account.
 rbac:
   create: false
   rules: []
   clusterRules: []
 
-# Auth — the /plans* middleware bearer + audience config sourced from
+# Auth — the inbound bearer + audience config sourced from
 auth:
   # Extra audiences additively accepted (the public MCP host). The scope check is
   extraAcceptedAudiences: []
@@ -74,7 +74,7 @@ auth:
 
 # CORS — cross-origin browser access to /health, /docs, /openapi.json
 
-  # NO clientId / secretName. artifact-api is a pure OAuth2 resource server:
+  # NO clientId / secretName. billing-api's inbound leg is a pure OAuth2 resource server:
 cors:
   allowedOrigins: []
 

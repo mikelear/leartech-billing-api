@@ -27,7 +27,7 @@ func (s *AuthState) Err() error {
 	return s.initErr
 }
 
-// BearerAuth returns the /api/v1/subscriptions* bearer middleware.
+// BearerAuth returns the /api/v1/* bearer middleware.
 func BearerAuth(cfg auth.VerifierConfig) gin.HandlerFunc {
 	mw, _ := BearerAuthWithState(cfg)
 	return mw
@@ -39,7 +39,7 @@ func BearerAuthWithState(cfg auth.VerifierConfig) (gin.HandlerFunc, *AuthState) 
 	if err != nil {
 		// Fail-CLOSED-BUT-NIL-SAFE: keep the pod alive so /health
 		log.Error().Err(err).
-			Msg("auth: failed to initialise service client — /api/v1/subscriptions* will 401 until LEARTECH_AUTH_* config is present and JWKS is reachable")
+			Msg("auth: failed to initialise service client — /api/v1/* will 401 until LEARTECH_AUTH_* config is present and JWKS is reachable")
 		return failClosed401, &AuthState{initErr: err}
 	}
 	return auth.Middleware(verifier, nil), &AuthState{}
