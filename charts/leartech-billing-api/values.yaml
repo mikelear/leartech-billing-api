@@ -118,3 +118,17 @@ migrations:
   image:
     repository: ghcr.io/kukymbr/goose-docker
     tag: "3.28.0"
+
+maestro-event-registration:
+  enabled: false
+  name: leartech-billing-api
+  baseURL: http://leartech-billing-api:8080
+  authentication:
+    strategy: internal
+  produces:
+    - name: billing.order.paid
+      annotationKeys:
+        - tenant
+        - order_id
+        - cluster_name
+        - plan_code
