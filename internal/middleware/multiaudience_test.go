@@ -47,3 +47,25 @@ func TestMultiAudience_AcceptsPrimaryAndExtra(t *testing.T) {
 		t.Error("TokenClaimsKey is empty")
 	}
 }
+
+// A PlatformAdmin bypasses the scope check; a non-admin needs the scope; an empty
+// requirement passes anyone.
+//
+// proven-by: TestScopeOrAdminPermitted
+func TestScopeOrAdminPermitted(t *testing.T) {
+	admin := &auth.TokenClaims{Permissions: auth.Permissions{auth.PermAdmin}}
+	if !scopeOrAdminPermitted(admin, auth.Scopes{"leartechapi:billing:write"}) {
+		t.Error("PlatformAdmin should bypass the scope check")
+	}
+	userNoScope := &auth.TokenClaims{Permissions: auth.Permissions{auth.PermUser}, Scopes: auth.Scopes{"leartechapi:other:read"}}
+	if scopeOrAdminPermitted(userNoScope, auth.Scopes{"leartechapi:billing:write"}) {
+		t.Error("a non-admin without the scope should be denied")
+	}
+	userWithScope := &auth.TokenClaims{Permissions: auth.Permissions{auth.PermUser}, Scopes: auth.Scopes{"leartechapi:billing:write"}}
+	if !scopeOrAdminPermitted(userWithScope, auth.Scopes{"leartechapi:billing:write"}) {
+		t.Error("a user with the scope should be permitted")
+	}
+	if !scopeOrAdminPermitted(userNoScope, nil) {
+		t.Error("an empty requirement should permit anyone")
+	}
+}

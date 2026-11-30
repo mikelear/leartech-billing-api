@@ -46,9 +46,9 @@ func MultiAudience(primary *auth.Verifier, extras []*auth.Verifier, required ...
 			gc.AbortWithStatus(http.StatusUnauthorized)
 			return
 		}
-		if len(requiredScopes) > 0 && !claims.Scopes.IsScoped(requiredScopes) {
+		if !scopeOrAdminPermitted(claims, requiredScopes) {
 			log.Warn().Strs("scope_required", required).Str("tenant", claims.TenantID).
-				Str("scope_decision", "deny").Msg("subscriptions: scope not permitted")
+				Str("scope_decision", "deny").Msg("billing: scope not permitted")
 			gc.AbortWithStatus(http.StatusForbidden)
 			return
 		}
@@ -65,4 +65,19 @@ func bearerFromGin(gc *gin.Context) (string, error) {
 		return "", http.ErrNoCookie
 	}
 	return strings.TrimSpace(h[len(p):]), nil
+}
+
+// scopeOrAdminPermitted reports whether claims satisfy the required scopes OR carry
+// the Admin permission. A PlatformAdmin (the God user) bypasses the scope check,
+// matching the MCP gate and the estate's admin-overrides-scope convention.
+//
+// proven-by: TestScopeOrAdminPermitted
+func scopeOrAdminPermitted(claims *auth.TokenClaims, required auth.Scopes) bool {
+	if len(required) == 0 {
+		return true
+	}
+	if claims.Permissions.IsPermitted(auth.Permissions{auth.PermAdmin}) {
+		return true
+	}
+	return claims.Scopes.IsScoped(required)
 }
