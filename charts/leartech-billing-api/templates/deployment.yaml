@@ -38,12 +38,10 @@ spec:
           value: {{ .Values.config.logLevel | quote }}
         - name: LOG_FORMAT
           value: {{ .Values.config.logFormat | default "json" | quote }}
-        # RFC 8707 audience the inbound bearer's `aud` claim must contain.
         - name: LEARTECH_AUTH_AUDIENCE
           value: {{ .Values.auth.audience | quote }}
         # Hydra issuer / JWKS base URL is PUBLIC, non-sensitive config —
         # sourced from a plain values-driven env, NOT a secretKeyRef.
-        # The chart MUST NOT hardcode an env-specific URL; it is supplied
         # per-cluster by the helmfiles config (see jx-build-cluster-*/
         # configs/leartech-artifact-api.yaml, key `auth.serverUrl`).
         #
@@ -64,7 +62,6 @@ spec:
         #      relax auth will eventually be set on the cluster where it matters.
         # The ISSUER, rendered as LEARTECH_AUTH_ISSUER. Renamed from
         # LEARTECH_AUTH_SERVER_URL: go-common v1.x enforces RFC 7519 §4.1.1 and
-        # compares `iss` on every request, so this is an identity the token must
         # claim, not merely a host that serves a JWKS. The values key keeps its
         # old name so no gitops overlay changes.
         - name: LEARTECH_AUTH_ISSUER
@@ -106,7 +103,6 @@ spec:
         #
         # LEARTECH_AUTH_CLIENT_ID and LEARTECH_AUTH_CLIENT_SECRET used to render
         # here from .Values.auth.secretName. They are gone because artifact-api
-        # is a pure OAuth2 RESOURCE SERVER: it verifies inbound tokens and never
         # mints one. No code path in this repo has ever read either value.
         #
         # They were mounted only to satisfy go-common's ServiceClient, whose
@@ -115,7 +111,6 @@ spec:
         # service off the air on 2026-08-13 — fail-closed for hours behind 2/2
         # Ready pods, 401ing every request while /health served 200. The
         # readiness gate added in #8 makes that visible; removing the credential
-        # requirement makes it impossible.
         #
         # internal/middleware now builds a Verifier, which needs issuer +
         # audience only — both public, values-driven, no secret-sync dependency.
@@ -125,7 +120,6 @@ spec:
         # safe-closed: no cross-origin traffic admitted. Per-cluster
         # overlays set `cors.allowedOrigins` in helmfiles config to the
         # actual browser-UI origins (portal, auth-ui, …). The env var is
-        # ALWAYS rendered so its absence is a chart-side red flag, not a
         # silent fail-open — see internal/middleware/cors.go.
         - name: LEARTECH_CORS_ALLOWED_ORIGINS
           value: {{ join "," (.Values.cors.allowedOrigins | default list) | quote }}

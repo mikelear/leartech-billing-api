@@ -2,6 +2,8 @@
 // order, billing-api calls assign_plan (and grant_promo if the order carried a
 // promotion). Behind an interface with a Noop for dev/preview and a mock in tests —
 // subscription-api is never a hard dependency of marking an order paid locally.
+//
+// proven-by: TestNoop_Succeeds
 package subscription
 
 import (

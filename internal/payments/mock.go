@@ -9,6 +9,8 @@ import "context"
 // This is the whole "we have a token = payment accepted" rule, in one place, behind
 // the Provider interface — so turning on a real PSP is a new implementation, not an
 // edit to orders.
+//
+// proven-by: TestMock_AlwaysSucceeds
 type Mock struct{}
 
 // NewMock returns the preview provider.

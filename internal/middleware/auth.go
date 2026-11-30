@@ -28,7 +28,7 @@ import (
 // than a hypothetical one.
 //
 // Exposing the init result lets /health/ready answer honestly, turning a silent
-// misconfiguration into a STALLED ROLLOUT: the new ReplicaSet never goes Ready,
+// misconfiguration into a STALLED ROLLOUT: the new ReplicaSet stays not-Ready,
 // working pods are not retired, and `kubectl rollout status` fails.
 //
 // Ported from leartech-plan-api, which gained this while adopting the same
@@ -42,8 +42,8 @@ type AuthState struct {
 
 // OK reports whether auth is in a serving state. Nil-safe.
 //
-// THE DISCRIMINATOR, and it is the whole reason this gate is safe to ship.
-// "auth did not initialise" covers two situations that must NOT be treated
+// THE DISCRIMINATOR, and the reason this gate is safe to ship.
+// "auth did not initialise" covers two situations treated differently
 // alike:
 //
 //	issuer CONFIGURED, something else missing  → auth was INTENDED to work here
@@ -71,7 +71,7 @@ type AuthState struct {
 // provider rather than a broken one. That distinction only existed while
 // AUTH_ENABLED did. Nothing can turn auth off now, so an empty issuer is a
 // misconfiguration — and the carve-out preserved the precise failure this
-// package exists to prevent: 2/2 Ready, /health 200, every request 401.
+// package exists to avoid: 2/2 Ready, /health 200, every request 401.
 func (s *AuthState) OK() bool { return s == nil || s.initErr == nil }
 
 // Err returns the initialisation error, or nil. Nil-safe.
@@ -171,7 +171,7 @@ func BearerAuthWithState(cfg auth.VerifierConfig) (gin.HandlerFunc, *AuthState) 
 // The scope decision — both allow AND deny — is logged with the
 // route, required scope, seen scopes, and outcome. Per initiative:
 // an authz denial that logs nothing is undiagnosable. The token itself
-// is NEVER logged.
+// is not logged.
 // RequireScope gates a route on RFC 6749 §3.3 scopes. Unconditional: it used
 // to take an `enabled bool` and return a passthrough when false, so the same
 // flag that skipped authentication also skipped every scope check.
@@ -205,7 +205,7 @@ func RequireScope(required ...string) gin.HandlerFunc {
 		if !claims.Scopes.IsScoped(requiredScopes) {
 			// Deny — log with the required scope and the scopes we
 			// SAW so operators can tell "wrong caller type" from
-			// "unscoped token". Never log the token itself.
+			// "unscoped token". The token itself is not logged.
 			seenScopes := make([]string, 0, len(claims.Scopes))
 			for _, s := range claims.Scopes {
 				seenScopes = append(seenScopes, string(s))

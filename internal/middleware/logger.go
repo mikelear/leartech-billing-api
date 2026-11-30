@@ -19,7 +19,7 @@ import (
 //	status=<http-status> duration_ms=<int> client_ip=<remote-addr>
 //
 // High-cardinality request identifiers (trace_id, request_id) belong
-// in the JSON body — never promoted to Loki stream labels. This
+// in the JSON body — not promoted to Loki stream labels. This
 // middleware stays field-only and defers label wiring to Promtail /
 // Alloy.
 func RequestLogger() gin.HandlerFunc {

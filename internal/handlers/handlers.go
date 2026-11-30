@@ -3,6 +3,8 @@
 // payment intent billing-api calls subscription-api assign_plan and the order is
 // paid. Tenant-fenced: every route reads the caller's tenant from the token, never
 // a body field.
+//
+// proven-by: TestOrder_TenantFenced
 package handlers
 
 import (
@@ -138,9 +140,9 @@ func (h *Handler) createOrder(c *gin.Context) {
 }
 
 // payOrder takes payment for an order and, on success, calls subscription-api to
-// assign the plan and marks the order paid. The mock provider always succeeds
-// (holding a valid token is payment accepted during preview); a zero-amount promo
-// order the same. This is the pay->provision transition.
+// assign the plan and marks the order paid. This is the pay->provision transition.
+//
+// proven-by: TestOrder_PromoFlowEndsPaid
 func (h *Handler) payOrder(c *gin.Context) {
 	tenant, ok := tenantOf(c)
 	if !ok {

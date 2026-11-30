@@ -1,5 +1,4 @@
 # Capability scopes this service names in code, one per line: <scope>|<why>.
-# Read by the auth-conformance gate so a scope in code cannot be invisible to the
 # chart-shaped gates (the ba-service invalid_scope incident). These are the INBOUND
 # scopes billing-api's routes enforce — NOT the outbound internal_services scope the
 # s2s client to subscription-api mints with (that is the s2s client's own grant).

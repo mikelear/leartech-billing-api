@@ -9,7 +9,6 @@ image:
 replicaCount: 2
 
 serviceAccount:
-  # ALWAYS create a service-account: the pod needs one that carries the
   # /plans* RBAC (see rbac.yaml) — running as the namespace's `default` SA
   # would give the whole namespace read/write access to Plan CRDs.
   create: true
@@ -53,13 +52,11 @@ config:
   # logFormat toggles the log encoder. `json` (default in-cluster) emits
   # one-line JSON records with the standard leartech field vocabulary
   # (msg/level/ts/service/…) so Loki can `| json | field=…`. `console`
-  # is for local dev only — do NOT flip in-cluster; Promtail can't parse
   # the coloured tab-aligned output. See README § LOGGING.
   logFormat: json
 
 # OpenTelemetry traces — emitted via OTLP HTTP to the cluster's Tempo.
 # Default endpoint resolves on both GCP and AZ clusters (same service name
-# in jx-observability). Tracing is always-on in code with a single path;
 # endpoint presence is the effective control. Set tracing.enabled=false to
 # omit OTEL_EXPORTER_OTLP_ENDPOINT from the container env, which makes the
 # SDK no-op gracefully (no exporter is created, no retry-spam).
@@ -107,7 +104,6 @@ auth:
   #      process does not exit, so the misconfiguration is visible rather than
   #      masked behind a green probe.
 
-  # The RFC 8707 audience the token's `aud` claim must contain.
   audience: leartech-billing-service
 
   # The Hydra ISSUER, rendered as LEARTECH_AUTH_ISSUER. PUBLIC,
@@ -115,11 +111,9 @@ auth:
   # jwks.json is fetched over unauthenticated HTTPS by every RP on the
   # cluster.
   #
-  # MUST NOT be hardcoded here; supplied per-cluster by the helmfiles
   # overlay (jx-build-cluster-{gsm,akv}/configs/leartech-artifact-api.yaml).
   # Chart default is empty — when empty, the /plans* middleware
   # fail-CLOSES to 401 (see internal/middleware/auth.go), so an
-  # unconfigured preview or a not-yet-synced overlay is SAFE (pod
   # starts, /health serves 200, /plans* stays locked down) until the
   # per-cluster value lands.
   serverUrl: ""
@@ -131,7 +125,6 @@ auth:
 # that need access; empty list = SAFE closed state (no cross-origin
 # traffic admitted, no Access-Control-* headers emitted).
 #
-# NEVER use '*' here — CORS + credentials forbids wildcard by spec, and
 # it would defeat the point of the /plans* bearer auth. List each origin
 # explicitly (scheme + host + port, no path, no trailing slash).
 #
@@ -155,12 +148,10 @@ cors:
   allowedOrigins: []
 
 # Optional GitHub bot token — retained from the scaffold for the CORS
-# testing harness / future non-plans surfaces; empty is safe. The
 # artifact API itself does not consume it.
 # GCS — Google Cloud Storage backend for the artifact object layout.
 #
 # The service fail-fast-refuses to start when bucket/project are empty
-# BEFORE this chart lands, so both keys MUST be populated per-cluster
 # in the helmfiles config (jx-build-cluster-{gsm,akv}/configs/
 # leartech-artifact-api.yaml).
 #

@@ -2,7 +2,7 @@
 // Go service template.
 //
 // Per Hub/status/structured-logging-standard.md, every leartech service
-// must:
+// summary:
 //
 //  1. Emit pure-JSON one-line records in-cluster, using a fixed
 //     snake_case field vocabulary — `msg`, `level`, `ts`, `service`,

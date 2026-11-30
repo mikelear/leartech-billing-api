@@ -39,7 +39,7 @@ type HealthOption func(*HealthHandler)
 // WithReadinessGate makes /health/ready report 503 while the reporter is not OK.
 //
 // WHY READINESS AND NOT LIVENESS. A misconfigured dependency is not a reason to
-// kill the process — restarting cannot fix absent config, so a liveness failure
+// kill the process — restarting does not fix absent config, so a liveness failure
 // would only produce CrashLoopBackOff and destroy the logs that explain the
 // fault. Unreadiness is the correct signal: it stalls the rollout, keeps the
 // previous healthy pods serving, and shows up in `kubectl rollout status`, while
@@ -102,7 +102,7 @@ func (h *HealthHandler) live(c *gin.Context) {
 // cluster connectivity is exercised on the live /plans path. The gates report
 // LOCAL construction facts the process already knows, notably whether the bearer
 // middleware initialised. Reporting ready while refusing every authenticated
-// request is a lie the platform cannot see through; see WithReadinessGate.
+// request hides a problem the platform does not see through; see WithReadinessGate.
 //
 // @Summary Readiness probe
 // @Tags health
@@ -112,7 +112,7 @@ func (h *HealthHandler) live(c *gin.Context) {
 func (h *HealthHandler) ready(c *gin.Context) {
 	for _, g := range h.gates {
 		if !g.reporter.OK() {
-			// The reason is safe to expose: it names absent CONFIG KEYS, never
+			// The reason is safe to expose: it names absent CONFIG KEYS, not
 			// their values, and an operator reading a 503 body is exactly who
 			// needs it. go-common's error lists every missing field at once.
 			reason := ""

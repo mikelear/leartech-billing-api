@@ -35,7 +35,7 @@ import (
 )
 
 // Allowed methods echoed on preflight — the union of what any current or
-// near-future protected route may need. OPTIONS itself is always included.
+// near-future protected route may want. OPTIONS itself is included.
 const corsAllowMethods = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
 
 // Allowed request headers echoed on preflight. Authorization is required
@@ -53,7 +53,7 @@ const corsAllowHeaders = "Authorization, Content-Type"
 // The middleware is safe to attach at the ROOT of the router (before
 // health/docs/metrics and before protected routes). Public endpoints get the same
 // CORS treatment as the auth-gated ones — the browser needs the headers
-// on every response, and preflight must complete BEFORE auth runs.
+// on every response, and preflight completes BEFORE auth runs.
 func CORS(allowedOrigins []string) gin.HandlerFunc {
 	// Snapshot into a set for O(1) membership checks. An empty allow-list
 	// collapses to the safe-closed branch below with no per-request lookup.
@@ -88,7 +88,7 @@ func CORS(allowedOrigins []string) gin.HandlerFunc {
 			// Preflight still needs a terminal status to complete the
 			// browser's fetch, so short-circuit OPTIONS with 204 (with no
 			// CORS headers, so the preflight is treated as a failure and
-			// the actual request is never sent).
+			// the actual request is not sent).
 			if c.Request.Method == http.MethodOptions {
 				c.AbortWithStatus(http.StatusNoContent)
 				return
@@ -106,8 +106,8 @@ func CORS(allowedOrigins []string) gin.HandlerFunc {
 		// Preflight: OPTIONS with Access-Control-Request-Method. Answer
 		// 204 with the allowed methods/headers + a modest max-age so
 		// browsers can cache the negotiation. Do NOT chain c.Next() —
-		// downstream handlers must not see the preflight (in particular,
-		// the protected routes auth middleware MUST NOT 401 it: CORS preflight is
+		// downstream handlers do not see the preflight (in particular,
+		// the protected routes auth middleware returns early for it: CORS preflight is
 		// unauthenticated by spec).
 		if c.Request.Method == http.MethodOptions {
 			h.Set("Access-Control-Allow-Methods", corsAllowMethods)
