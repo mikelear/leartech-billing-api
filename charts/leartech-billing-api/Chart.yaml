@@ -12,3 +12,10 @@ maintainers:
 # leartech-helm-library helpers (_labels.tpl, _names.tpl, _probes.tpl,
 # _resources.tpl, _security.tpl) are inlined in templates/ rather than consumed as a
 # chart dependency — helmfile only templates .gotmpl files, so an oci://{{ env }}
+
+dependencies:
+  - name: maestro-event-registration
+    alias: maestro-event-registration
+    version: 0.0.41
+    repository: oci://us-central1-docker.pkg.dev/product-first/oci-charts
+    condition: maestro-event-registration.enabled

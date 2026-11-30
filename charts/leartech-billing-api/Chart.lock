@@ -1,0 +1,6 @@
+dependencies:
+- name: maestro-event-registration
+  repository: oci://us-central1-docker.pkg.dev/product-first/oci-charts
+  version: 0.0.41
+digest: sha256:6bd536db79c1ee31ad05752f69424243242e371762d90f2e657ff61630c2df8d
+generated: "2026-11-30T15:43:18.635068Z"
