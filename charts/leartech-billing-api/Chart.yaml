@@ -2,20 +2,18 @@ apiVersion: v2
 name: leartech-billing-api
 description: Leartech Billing API — orders (one per cluster) + the pay-to-provision transition; calls subscription-api on a paid order.
 type: application
-version: 0.0.1
-appVersion: "0.0.1"
+version: 0.0.4
+appVersion: "0.0.4"
 home: https://github.com/mikelear/leartech-billing-api
 maintainers:
-  - name: mikelear
-    email: mike.lear@mqube.com
-
+- name: mikelear
+  email: mike.lear@mqube.com
 # leartech-helm-library helpers (_labels.tpl, _names.tpl, _probes.tpl,
 # _resources.tpl, _security.tpl) are inlined in templates/ rather than consumed as a
 # chart dependency — helmfile only templates .gotmpl files, so an oci://{{ env }}
-
 dependencies:
-  - name: maestro-event-registration
-    alias: maestro-event-registration
-    version: 0.0.41
-    repository: oci://us-central1-docker.pkg.dev/product-first/oci-charts
-    condition: maestro-event-registration.enabled
+- name: maestro-event-registration
+  alias: maestro-event-registration
+  version: 0.0.41
+  repository: oci://us-central1-docker.pkg.dev/product-first/oci-charts
+  condition: maestro-event-registration.enabled
