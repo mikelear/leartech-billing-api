@@ -1,7 +1,7 @@
 // Package handlers is the billing-api REST surface: orders (one per cluster) and
 // the pay->provision transition. A Payment Admin buys a cluster; on a succeeded
 // payment intent billing-api calls subscription-api assign_plan and the order is
-// paid. Tenant-fenced: every route reads the caller's tenant from the token, never
+// paid. Tenant-fenced: every route reads the caller's tenant from the token, not
 // a body field.
 //
 // proven-by: TestOrder_TenantFenced

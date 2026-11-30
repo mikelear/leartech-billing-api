@@ -50,7 +50,7 @@ const corsAllowHeaders = "Authorization, Content-Type"
 // the overlay writes `https://portal.leartech.com` the origin sent by
 // Chrome is `https://portal.leartech.com` and matching is trivial.
 //
-// The middleware is safe to attach at the ROOT of the router (before
+// The middleware attaches at the ROOT of the router (before
 // health/docs/metrics and before protected routes). Public endpoints get the same
 // CORS treatment as the auth-gated ones — the browser needs the headers
 // on every response, and preflight completes BEFORE auth runs.

@@ -112,7 +112,7 @@ func (h *HealthHandler) live(c *gin.Context) {
 func (h *HealthHandler) ready(c *gin.Context) {
 	for _, g := range h.gates {
 		if !g.reporter.OK() {
-			// The reason is safe to expose: it names absent CONFIG KEYS, not
+			// The reason is safe to expose: it names absent CONFIG KEYS, not the
 			// their values, and an operator reading a 503 body is exactly who
 			// needs it. go-common's error lists every missing field at once.
 			reason := ""

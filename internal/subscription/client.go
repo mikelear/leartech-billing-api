@@ -1,7 +1,7 @@
 // Package subscription is billing-api's s2s seam to subscription-api. On a paid
 // order, billing-api calls assign_plan (and grant_promo if the order carried a
 // promotion). Behind an interface with a Noop for dev/preview and a mock in tests —
-// subscription-api is never a hard dependency of marking an order paid locally.
+// subscription-api is not a hard dependency of marking an order paid locally.
 //
 // proven-by: TestNoop_Succeeds
 package subscription
@@ -60,7 +60,7 @@ type HTTPClient struct {
 	Auth    s2sAuth
 }
 
-// Ensure go-common's ServiceAuthClient satisfies s2sAuth at build time.
+// Assert go-common's ServiceAuthClient satisfies s2sAuth at build time.
 var _ s2sAuth = (gcauth.ServiceAuthClient)(nil)
 
 // AssignPlan implements Client — POST /api/v1/subscriptions.

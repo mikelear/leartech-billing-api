@@ -15,7 +15,7 @@ import (
 // enforces an ANY-OF scope check — so a token valid under any configured audience is
 // accepted and the scope is the authority. This is the users/notifications pattern:
 // the subscriptions MCP forwards the caller's token audienced to the MCP HOST, and
-// OSS Hydra has no RFC 8693 to re-audience it, so the service must additively accept
+// OSS Hydra has no RFC 8693 to re-audience it, so the service additively accepts
 // the host audience. Widening which audience is admitted is not widening who is.
 //
 // proven-by: TestMultiAudience_AcceptsPrimaryAndExtra

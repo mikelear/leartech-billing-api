@@ -3,7 +3,7 @@ package payments
 import "context"
 
 // Mock is the preview-era provider: an authenticated Payment Admin reaching this
-// point has a valid token, which we treat as payment accepted. It always succeeds
+// point has a valid token, which we treat as payment accepted. It succeeds
 // with no ProviderRef. A zero amount (promotion-covered) succeeds the same way.
 //
 // This is the whole "we have a token = payment accepted" rule, in one place, behind
@@ -16,7 +16,7 @@ type Mock struct{}
 // NewMock returns the preview provider.
 func NewMock() *Mock { return &Mock{} }
 
-// Charge implements Provider — always succeeds.
+// Charge implements Provider — succeeds for any authenticated charge.
 //
 // proven-by: TestMock_AlwaysSucceeds
 func (m *Mock) Charge(_ context.Context, _ Charge) (Result, error) {
