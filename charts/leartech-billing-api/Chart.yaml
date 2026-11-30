@@ -14,9 +14,6 @@ maintainers:
 # chart dependency — helmfile only templates .gotmpl files, so an oci://{{ env }}
 
 dependencies:
-  # The OCI registry is a literal, not $DOCKER_REGISTRY/requiredEnv: Helm Chart.yaml
-  # does not template dependency.repository (helmfile only templates .gotmpl). Every
-  # leartech umbrella + service chart (incl. subscription-api) uses this same literal.
   - name: maestro-event-registration
     alias: maestro-event-registration
     version: 0.0.41
