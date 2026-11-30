@@ -49,7 +49,7 @@ func createPaygOrder(t *testing.T, h *Handler) store.Order {
 // proven-by: TestPay_ChargeDeclinedIs402
 func TestPay_ChargeDeclinedIs402(t *testing.T) {
 	st := store.NewFake()
-	h := New(st, failProvider{}, subscription.Noop{})
+	h := New(st, failProvider{}, subscription.Noop{}, nil)
 	o := createPaygOrder(t, h)
 
 	r := testRouter(h, "tenant-1", "user-1")
@@ -70,7 +70,7 @@ func TestPay_ChargeDeclinedIs402(t *testing.T) {
 // proven-by: TestPay_AssignFailureIs502
 func TestPay_AssignFailureIs502(t *testing.T) {
 	st := store.NewFake()
-	h := New(st, payments.NewMock(), failSubs{})
+	h := New(st, payments.NewMock(), failSubs{}, nil)
 	o := createPaygOrder(t, h)
 
 	r := testRouter(h, "tenant-1", "user-1")
@@ -89,7 +89,7 @@ func TestPay_AssignFailureIs502(t *testing.T) {
 //
 // proven-by: TestPay_UnknownOrderIs404
 func TestPay_UnknownOrderIs404(t *testing.T) {
-	h := New(store.NewFake(), payments.NewMock(), subscription.Noop{})
+	h := New(store.NewFake(), payments.NewMock(), subscription.Noop{}, nil)
 	r := testRouter(h, "tenant-1", "user-1")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/orders/does-not-exist/pay", nil))

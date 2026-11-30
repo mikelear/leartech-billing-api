@@ -15,6 +15,7 @@ import (
 
 	"github.com/mikelear/leartech-go-common/pkg/auth"
 
+	"github.com/mikelear/leartech-billing-api/internal/notify"
 	"github.com/mikelear/leartech-billing-api/internal/payments"
 	"github.com/mikelear/leartech-billing-api/internal/store"
 	"github.com/mikelear/leartech-billing-api/internal/subscription"
@@ -22,14 +23,16 @@ import (
 
 // Handler holds the store, the payment provider and the subscription-api client.
 type Handler struct {
-	store    store.Store
-	provider payments.Provider
-	subs     subscription.Client
+	store     store.Store
+	provider  payments.Provider
+	subs      subscription.Client
+	announcer *notify.Announcer // optional; nil = no event emitted (preview/dev)
 }
 
-// New builds the Handler.
-func New(s store.Store, p payments.Provider, subs subscription.Client) *Handler {
-	return &Handler{store: s, provider: p, subs: subs}
+// New builds the Handler. announcer may be nil (dormant: orders still complete, no
+// billing.order.paid is emitted).
+func New(s store.Store, p payments.Provider, subs subscription.Client, announcer *notify.Announcer) *Handler {
+	return &Handler{store: s, provider: p, subs: subs, announcer: announcer}
 }
 
 // tenantOf returns the caller's tenant id from the verified token claims. Every
@@ -216,6 +219,16 @@ func (h *Handler) payOrder(c *gin.Context) {
 		return
 	}
 	o.Status = store.OrderPaid
+
+	// Announce billing.order.paid so the create-cluster journey + a notification
+	// consumer can react. Best-effort: a nil announcer (preview) or a failed announce
+	// does not fail the already-paid order.
+	if err := h.announcer.OrderPaid(ctx, notify.OrderPaidAnnotations{
+		Tenant: tenant, OrderID: o.ID, ClusterName: o.ClusterName, PlanCode: o.PlanCode,
+	}); err != nil {
+		log.Warn().Err(err).Str("order", o.ID).Msg("billing: order paid but announce failed")
+	}
+
 	c.JSON(http.StatusOK, o)
 }
 

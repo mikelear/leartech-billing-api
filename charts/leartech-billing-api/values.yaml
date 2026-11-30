@@ -106,6 +106,12 @@ subscription:
   apiUrl: ""
   apiAudience: leartech-subscription-service
 
+# Maestro announce — billing-api emits billing.order.paid. Reuses the subscription
+# s2s creds (same Hydra client). Empty baseURL = no event emitted (orders complete).
+maestro:
+  baseURL: ""
+  audience: leartech-maestro-service
+
 # Schema migrations — the goose post-install/post-upgrade Job that applies
 migrations:
   enabled: false

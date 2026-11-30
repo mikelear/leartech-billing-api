@@ -28,6 +28,7 @@ import (
 	"github.com/mikelear/leartech-billing-api/internal/handlers"
 	"github.com/mikelear/leartech-billing-api/internal/logging"
 	"github.com/mikelear/leartech-billing-api/internal/middleware"
+	"github.com/mikelear/leartech-billing-api/internal/notify"
 	"github.com/mikelear/leartech-billing-api/internal/payments"
 	"github.com/mikelear/leartech-billing-api/internal/store"
 	"github.com/mikelear/leartech-billing-api/internal/subscription"
@@ -102,6 +103,26 @@ func run() error {
 		log.Info().Msg("subscription-api call disabled (no s2s creds / url) — orders complete locally")
 	}
 
+	// Maestro announcer — emits billing.order.paid. Reuses the subscription s2s creds
+	// (same Hydra client) minted for Maestro's audience. nil when unconfigured.
+	var announcer *notify.Announcer
+	if cfg.SubscriptionClientID != "" && cfg.SubscriptionClientSecret != "" && cfg.HydraPublicURL != "" && cfg.MaestroBaseURL != "" {
+		mc, err := auth.NewServiceClient(ctx, auth.Config{
+			ServerURL:      cfg.HydraPublicURL,
+			ClientID:       cfg.SubscriptionClientID,
+			ClientSecret:   cfg.SubscriptionClientSecret,
+			TargetAudience: cfg.MaestroAudience,
+			Audience:       cfg.ServiceAudience,
+		})
+		if err != nil {
+			return fmt.Errorf("build maestro s2s client: %w", err)
+		}
+		announcer = notify.NewAnnouncer(mc, cfg.MaestroBaseURL, "leartech-billing-api")
+		log.Info().Str("maestro", cfg.MaestroBaseURL).Msg("billing.order.paid announcer wired")
+	} else {
+		log.Info().Msg("maestro announce disabled (no base URL / s2s creds) — no billing.order.paid emitted")
+	}
+
 	router := gin.New()
 	router.Use(gin.Recovery())
 	router.Use(middleware.RequestLogger())
@@ -117,7 +138,7 @@ func run() error {
 
 	grp := router.Group("/api/v1")
 	if st != nil {
-		h := handlers.New(st, pay, subs)
+		h := handlers.New(st, pay, subs, announcer)
 		primary := mustVerifier(ctx, cfg)
 		readGate := middleware.MultiAudience(primary, extras, ScopeRead, ScopeWrite)
 		writeGate := middleware.MultiAudience(primary, extras, ScopeWrite)

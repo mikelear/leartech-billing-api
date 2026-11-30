@@ -38,7 +38,7 @@ func testRouter(h *Handler, tenant, user string) *gin.Engine {
 //
 // proven-by: TestOrder_PromoFlowEndsPaid
 func TestOrder_PromoFlowEndsPaid(t *testing.T) {
-	h := New(store.NewFake(), payments.NewMock(), subscription.Noop{})
+	h := New(store.NewFake(), payments.NewMock(), subscription.Noop{}, nil)
 	r := testRouter(h, "tenant-1", "user-1")
 
 	// create
@@ -72,7 +72,7 @@ func TestOrder_PromoFlowEndsPaid(t *testing.T) {
 
 // payg without a promo is priced at £150m.
 func TestOrder_PaygIsPriced(t *testing.T) {
-	h := New(store.NewFake(), payments.NewMock(), subscription.Noop{})
+	h := New(store.NewFake(), payments.NewMock(), subscription.Noop{}, nil)
 	r := testRouter(h, "tenant-1", "user-1")
 	body, _ := json.Marshal(map[string]string{"planCode": "payg", "clusterName": "acme-eu"})
 	w := httptest.NewRecorder()
@@ -86,7 +86,7 @@ func TestOrder_PaygIsPriced(t *testing.T) {
 
 // A second order for the same cluster is a 409 (one order per cluster).
 func TestOrder_OnePerCluster(t *testing.T) {
-	h := New(store.NewFake(), payments.NewMock(), subscription.Noop{})
+	h := New(store.NewFake(), payments.NewMock(), subscription.Noop{}, nil)
 	r := testRouter(h, "tenant-1", "user-1")
 	body, _ := json.Marshal(map[string]string{"planCode": "payg", "clusterName": "dup"})
 	for i, want := range []int{http.StatusCreated, http.StatusConflict} {
@@ -101,7 +101,7 @@ func TestOrder_OnePerCluster(t *testing.T) {
 // An order is only visible to its own tenant.
 func TestOrder_TenantFenced(t *testing.T) {
 	st := store.NewFake()
-	h := New(st, payments.NewMock(), subscription.Noop{})
+	h := New(st, payments.NewMock(), subscription.Noop{}, nil)
 	// tenant-1 creates an order
 	r1 := testRouter(h, "tenant-1", "user-1")
 	body, _ := json.Marshal(map[string]string{"planCode": "payg", "clusterName": "c"})
