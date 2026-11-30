@@ -50,7 +50,8 @@ func TestMigrations_PresentAndWiredWhenEnabledWithDB(t *testing.T) {
 		"bill-leartech-billing-api-migrate",
 		"image: \"ghcr.io/kukymbr/goose-docker",
 		"name: leartech-billing-api-db",
-		"- up",
+		"GOOSE_DRIVER",
+		"GOOSE_DBSTRING",
 		"helm.sh/hook\": post-install,post-upgrade",
 	} {
 		if !strings.Contains(out, want) {
