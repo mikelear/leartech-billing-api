@@ -93,6 +93,7 @@ func run() error {
 			ClientSecret:   cfg.SubscriptionClientSecret,
 			TargetAudience: cfg.SubscriptionAPIAudience,
 			Audience:       cfg.ServiceAudience,
+			OutboundScopes: []string{"leartechapi.internal_services", "leartechapi:subscriptions:write"},
 		})
 		if err != nil {
 			return fmt.Errorf("build subscription s2s client: %w", err)
