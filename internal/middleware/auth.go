@@ -42,7 +42,7 @@ type AuthState struct {
 
 // OK reports whether auth is in a serving state. Nil-safe.
 //
-// THE DISCRIMINATOR, and the reason this gate is safe to ship.
+// THE DISCRIMINATOR, and the reason this gate ships without a disable flag.
 // "auth did not initialise" covers two situations treated differently
 // alike:
 //
