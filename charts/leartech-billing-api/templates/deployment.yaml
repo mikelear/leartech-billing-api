@@ -41,40 +41,13 @@ spec:
         - name: LEARTECH_AUTH_AUDIENCE
           value: {{ .Values.auth.audience | quote }}
         # Hydra issuer / JWKS base URL is PUBLIC, non-sensitive config —
-        # sourced from a plain values-driven env, NOT a secretKeyRef.
-        # per-cluster by the helmfiles config (see jx-build-cluster-*/
-        # configs/leartech-artifact-api.yaml, key `auth.serverUrl`).
-        #
-        # Historical anti-pattern (fixed by this change): the URL used
-        # to render as a secretKeyRef against BASE_URL inside the
-        # backend-service-oauth secret. That coupled a PUBLIC value to
-        # secret-sync timing — a not-yet-synced secret produced an empty
-        # ServerURL and every /plans* request 401'd fail-closed, masking
-        # the fact that the per-cluster helmfiles config was correct.
-        #
-        # Preview + not-yet-synced safety is preserved by TWO independent
-        # belts-and-braces:
-        #   1. `default ""` here — if the overlay hasn't set serverUrl
-        #      yet, the env var is present-but-empty, the pod STARTS
-        #      (no CreateContainerConfigError), and the middleware
-        #      fail-CLOSES to 401 on /plans* (internal/middleware/auth.go).
-        #   2. There is no toggle — AUTH_ENABLED was removed. A flag that can
-        #      relax auth will eventually be set on the cluster where it matters.
-        # The ISSUER, rendered as LEARTECH_AUTH_ISSUER. Renamed from
-        # LEARTECH_AUTH_SERVER_URL: go-common v1.x enforces RFC 7519 §4.1.1 and
-        # claim, not merely a host that serves a JWKS. The values key keeps its
-        # old name so no gitops overlay changes.
         - name: LEARTECH_AUTH_ISSUER
           value: {{ .Values.auth.serverUrl | default "" | quote }}
         # Additively accept a token audienced to the public MCP host — the
-        # subscriptions MCP forwards a caller token audienced to the host, and OSS
-        # Hydra has no RFC 8693 to re-audience it. The scope check stays the authority.
         - name: LEARTECH_AUTH_EXTRA_ACCEPTED_AUDIENCES
           value: {{ join "," (.Values.auth.extraAcceptedAudiences | default list) | quote }}
         {{- if .Values.database.secretName }}
         # DATABASE_URL — Postgres DSN, synced from the cluster secret backend by ESO.
-        # Empty (no secretName, e.g. preview) runs the service DB-less: /health answers
-        # and the gated routes stay auth-closed.
         - name: DATABASE_URL
           valueFrom:
             secretKeyRef:
@@ -83,8 +56,6 @@ spec:
         {{- end }}
         {{- if .Values.subscription.clientSecretName }}
         # Subscription-api s2s — on a paid order billing-api calls assign_plan. The
-        # token endpoint, client id and target audience are public config; the client
-        # secret comes from the vault via ESO. Unset = orders complete locally (preview).
         - name: LEARTECH_AUTH_HYDRA_PUBLIC_URL
           value: {{ .Values.subscription.hydraPublicUrl | default "" | quote }}
         - name: LEARTECH_SUBSCRIPTION_CLIENT_ID
@@ -100,27 +71,6 @@ spec:
           value: {{ .Values.subscription.apiAudience | default "leartech-subscription-service" | quote }}
         {{- end }}
         # NO CLIENT CREDENTIALS ARE MOUNTED, DELIBERATELY.
-        #
-        # LEARTECH_AUTH_CLIENT_ID and LEARTECH_AUTH_CLIENT_SECRET used to render
-        # here from .Values.auth.secretName. They are gone because artifact-api
-        # mints one. No code path in this repo has ever read either value.
-        #
-        # They were mounted only to satisfy go-common's ServiceClient, whose
-        # validateConfig demanded ServerURL + ClientID + ClientSecret + Audience
-        # before returning a working client. That coupling is what took THIS
-        # service off the air on 2026-08-13 — fail-closed for hours behind 2/2
-        # Ready pods, 401ing every request while /health served 200. The
-        # readiness gate added in #8 makes that visible; removing the credential
-        #
-        # internal/middleware now builds a Verifier, which needs issuer +
-        # audience only — both public, values-driven, no secret-sync dependency.
-        # Enforced by internal/chart TestDeployment_MountsNoClientCredentials.
-        # CORS allow-list — comma-separated origins the middleware echoes
-        # back on Access-Control-Allow-Origin. Empty (chart default) =
-        # safe-closed: no cross-origin traffic admitted. Per-cluster
-        # overlays set `cors.allowedOrigins` in helmfiles config to the
-        # actual browser-UI origins (portal, auth-ui, …). The env var is
-        # silent fail-open — see internal/middleware/cors.go.
         - name: LEARTECH_CORS_ALLOWED_ORIGINS
           value: {{ join "," (.Values.cors.allowedOrigins | default list) | quote }}
         {{- if .Values.tracing.enabled }}
