@@ -47,8 +47,12 @@ func MultiAudience(primary *auth.Verifier, extras []*auth.Verifier, required ...
 			return
 		}
 		if len(requiredScopes) > 0 && !claims.Scopes.IsScoped(requiredScopes) {
-			log.Warn().Strs("scope_required", required).Str("tenant", claims.TenantID).
-				Str("scope_decision", "deny").Msg("subscriptions: scope not permitted")
+			seen := make([]string, 0, len(claims.Scopes))
+			for _, sc := range claims.Scopes {
+				seen = append(seen, string(sc))
+			}
+			log.Warn().Strs("scope_required", required).Strs("scope_seen", seen).Str("tenant", claims.TenantID).
+				Str("scope_decision", "deny").Msg("multi-audience: scope not permitted")
 			gc.AbortWithStatus(http.StatusForbidden)
 			return
 		}
