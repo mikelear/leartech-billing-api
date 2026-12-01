@@ -118,3 +118,62 @@ func TestOrder_TenantFenced(t *testing.T) {
 		t.Errorf("cross-tenant read = %d, want 404", w.Code)
 	}
 }
+
+// A NEW purchase omits clusterName: the order is created (named later at setup),
+// pays, and ends paid without assigning a subscription yet.
+//
+// proven-by: TestOrder_ClusterlessPurchaseEndsPaid
+func TestOrder_ClusterlessPurchaseEndsPaid(t *testing.T) {
+	h := New(store.NewFake(), payments.NewMock(), subscription.Noop{}, nil)
+	r := testRouter(h, "tenant-1", "user-1")
+
+	body, _ := json.Marshal(map[string]string{"planCode": "payg", "promoCode": "LAUNCH-2026"})
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/orders", bytes.NewReader(body)))
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create clusterless order: %d %s", w.Code, w.Body.String())
+	}
+	var o store.Order
+	_ = json.Unmarshal(w.Body.Bytes(), &o)
+	if o.ClusterName != "" {
+		t.Errorf("clusterName = %q, want empty", o.ClusterName)
+	}
+
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/orders/"+o.ID+"/pay", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("pay clusterless: %d %s", w.Code, w.Body.String())
+	}
+	var paid store.Order
+	_ = json.Unmarshal(w.Body.Bytes(), &paid)
+	if paid.Status != store.OrderPaid {
+		t.Errorf("status = %q, want paid", paid.Status)
+	}
+}
+
+// Two clusterless purchases both succeed — the one-per-cluster guard only applies to
+// a named cluster.
+func TestOrder_ClusterlessNotDeduped(t *testing.T) {
+	h := New(store.NewFake(), payments.NewMock(), subscription.Noop{}, nil)
+	r := testRouter(h, "tenant-1", "user-1")
+	body, _ := json.Marshal(map[string]string{"planCode": "payg"})
+	for i := 0; i < 2; i++ {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/orders", bytes.NewReader(body)))
+		if w.Code != http.StatusCreated {
+			t.Errorf("clusterless order %d: code = %d, want 201", i, w.Code)
+		}
+	}
+}
+
+// planCode is still required.
+func TestOrder_PlanCodeRequired(t *testing.T) {
+	h := New(store.NewFake(), payments.NewMock(), subscription.Noop{}, nil)
+	r := testRouter(h, "tenant-1", "user-1")
+	body, _ := json.Marshal(map[string]string{"clusterName": "c"})
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/orders", bytes.NewReader(body)))
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("missing planCode: code = %d, want 400", w.Code)
+	}
+}
