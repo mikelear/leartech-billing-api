@@ -96,9 +96,11 @@ func (h *Handler) getOrder(c *gin.Context) {
 }
 
 type createOrderReq struct {
-	PlanCode    string `json:"planCode"`
+	PlanCode string `json:"planCode"`
+	// ClusterName is OPTIONAL. A new purchase leaves it blank — the cluster is named
+	// during setup (region/provider too). It is set only when changing an EXISTING
+	// cluster's plan, where it identifies the subscription to update.
 	ClusterName string `json:"clusterName"`
-	Region      string `json:"region"`
 	PromoCode   string `json:"promoCode"`
 }
 
@@ -112,19 +114,23 @@ func (h *Handler) createOrder(c *gin.Context) {
 		return
 	}
 	var req createOrderReq
-	if err := c.ShouldBindJSON(&req); err != nil || req.PlanCode == "" || req.ClusterName == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "planCode and clusterName are required"})
+	if err := c.ShouldBindJSON(&req); err != nil || req.PlanCode == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "planCode is required"})
 		return
 	}
 	ctx := c.Request.Context()
-	existing, err := h.store.GetOrderByCluster(ctx, tenant, req.ClusterName)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
-		return
-	}
-	if existing != nil {
-		c.JSON(http.StatusConflict, gin.H{"error": "an order already exists for this cluster"})
-		return
+	// A named cluster is one order per cluster; a blank name (a new purchase, named
+	// later at setup) skips the uniqueness guard.
+	if req.ClusterName != "" {
+		existing, err := h.store.GetOrderByCluster(ctx, tenant, req.ClusterName)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
+			return
+		}
+		if existing != nil {
+			c.JSON(http.StatusConflict, gin.H{"error": "an order already exists for this cluster"})
+			return
+		}
 	}
 	amount := planAmountMicros(req.PlanCode)
 	if req.PromoCode != "" {
@@ -135,7 +141,6 @@ func (h *Handler) createOrder(c *gin.Context) {
 		CreatedBy:    subjectOf(c),
 		PlanCode:     req.PlanCode,
 		ClusterName:  req.ClusterName,
-		Region:       req.Region,
 		Status:       store.OrderAwaitingPayment,
 		AmountMicros: amount,
 		Currency:     "GBP",
@@ -190,24 +195,25 @@ func (h *Handler) payOrder(c *gin.Context) {
 	}
 	logIfErr(h.store.SetIntentStatus(ctx, intent.ID, store.IntentSucceeded, res.ProviderRef), "mark intent succeeded", o.ID)
 
-	// Entitlement: tell subscription-api to assign the plan to this cluster. A Noop
-	// client (dev/preview) is a no-op, so the order still completes.
-	if err := h.subs.AssignPlan(ctx, subscription.AssignRequest{
-		TenantID: tenant, ClusterName: o.ClusterName, PlanCode: o.PlanCode, Source: "self_serve",
-	}); err != nil {
-		logIfErr(h.store.SetOrderStatus(ctx, o.ID, store.OrderFailed), "mark order failed", o.ID)
-		log.Error().Err(err).Str("order", o.ID).Msg("billing: assign_plan failed; order left failed")
-		c.JSON(http.StatusBadGateway, gin.H{"error": "entitlement failed"})
-		return
-	}
-
-	// If the order carried a promotion, grant it on the subscription (boosts budget).
-	if o.PromoCode != "" {
-		if err := h.subs.GrantPromo(ctx, subscription.GrantPromoRequest{
-			TenantID: tenant, ClusterName: o.ClusterName, Code: o.PromoCode,
+	// Entitlement: assign the plan to the cluster. Only when the order already names
+	// a cluster (changing an existing cluster's plan). A new, clusterless purchase is
+	// paid here and provisions its subscription later, when cluster setup names it.
+	if o.ClusterName != "" {
+		if err := h.subs.AssignPlan(ctx, subscription.AssignRequest{
+			TenantID: tenant, ClusterName: o.ClusterName, PlanCode: o.PlanCode, Source: "self_serve",
 		}); err != nil {
-			// The plan is already assigned; a promo-grant failure is logged, not fatal.
-			log.Warn().Err(err).Str("order", o.ID).Str("promo", o.PromoCode).Msg("billing: grant_promo failed")
+			logIfErr(h.store.SetOrderStatus(ctx, o.ID, store.OrderFailed), "mark order failed", o.ID)
+			log.Error().Err(err).Str("order", o.ID).Msg("billing: assign_plan failed; order left failed")
+			c.JSON(http.StatusBadGateway, gin.H{"error": "entitlement failed"})
+			return
+		}
+		if o.PromoCode != "" {
+			if err := h.subs.GrantPromo(ctx, subscription.GrantPromoRequest{
+				TenantID: tenant, ClusterName: o.ClusterName, Code: o.PromoCode,
+			}); err != nil {
+				// The plan is already assigned; a promo-grant failure is logged, not fatal.
+				log.Warn().Err(err).Str("order", o.ID).Str("promo", o.PromoCode).Msg("billing: grant_promo failed")
+			}
 		}
 	}
 
