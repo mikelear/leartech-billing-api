@@ -81,7 +81,7 @@ spec:
         - name: LEARTECH_PAYMENT_PROVIDER
           value: {{ .Values.payment.provider | default "mock" | quote }}
         {{- if .Values.payment.stripe.secretName }}
-        # Stripe keys — synced from the cluster secret backend by ESO (NEVER in values).
+        # Stripe keys — synced from the cluster secret backend by ESO, referenced here.
         - name: LEARTECH_STRIPE_SECRET_KEY
           valueFrom:
             secretKeyRef:

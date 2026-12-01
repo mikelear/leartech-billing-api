@@ -255,12 +255,12 @@ func (h *Handler) finalizePaidOrder(ctx context.Context, o *store.Order) (int, e
 }
 
 // stripeWebhook settles an async Stripe payment. Stripe POSTs a signed event when a
-// PaymentIntent succeeds/fails; we verify the signature, find the intent by its
-// provider ref, and on success run finalizePaidOrder for the intent's order. The
-// route is UNAUTHENTICATED (Stripe can't present a bearer) — the signature IS the
-// auth. A provider without a WebhookVerifier (mock) 404s this route.
+// PaymentIntent succeeds/fails; stripeWebhook verifies the signature, finds the
+// intent by its provider ref, and on success runs finalizePaidOrder. The route takes
+// no bearer (Stripe presents none); the signature is the auth. A provider without a
+// WebhookVerifier (mock) is refused here.
 //
-// proven-by: TestStripeWebhook_SettlesOrder
+// proven-by: TestStripeWebhook_SettlesOrder, TestStripeWebhook_NoProvider404
 func (h *Handler) stripeWebhook(c *gin.Context) {
 	verifier, ok := h.provider.(payments.WebhookVerifier)
 	if !ok {
@@ -274,7 +274,7 @@ func (h *Handler) stripeWebhook(c *gin.Context) {
 	}
 	ref, status, act, err := verifier.VerifyWebhook(body, c.GetHeader("Stripe-Signature"))
 	if err != nil {
-		// A bad signature is the one case we must refuse loudly (someone forging events).
+		// A bad signature is rejected here (a forged event).
 		log.Warn().Err(err).Msg("billing: stripe webhook verification failed")
 		c.JSON(http.StatusBadRequest, gin.H{"error": "signature verification failed"})
 		return
@@ -348,9 +348,9 @@ func (h *Handler) RegisterGated(r *gin.RouterGroup, readGate, writeGate gin.Hand
 	r.POST("/orders/:id/pay", writeGate, h.payOrder)
 }
 
-// RegisterPublic mounts routes that take NO bearer auth. The Stripe webhook is here:
-// Stripe can't present a token, so the signature on the body is the auth (verified in
-// stripeWebhook). Mount it on the SAME /api/v1 group but without a gate.
+// RegisterPublic mounts the ungated routes. The Stripe webhook lives here because
+// Stripe presents no token; stripeWebhook verifies the body signature instead.
+// proven-by: TestStripeWebhook_SettlesOrder
 func (h *Handler) RegisterPublic(r *gin.RouterGroup) {
 	r.POST("/webhooks/stripe", h.stripeWebhook)
 }

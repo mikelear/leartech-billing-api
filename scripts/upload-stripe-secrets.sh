@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Upload the Stripe keys into the cluster secret backend (GSM) for billing-api to read
-# via an ExternalSecret. Run this on YOUR machine — secrets never flow through an MCP
-# or a pipeline. It is PRINTED for review, not executed by any automation.
+# via an ExternalSecret. Run this on your own machine (the secret value stays local;
+# or a pipeline; it is printed for review, not executed by automation.
 #
 # The ExternalSecret the umbrella defines projects these into a k8s secret
 # (default name: billing-stripe-keys) with keys: secret-key, webhook-secret,

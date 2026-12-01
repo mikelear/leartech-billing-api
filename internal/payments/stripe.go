@@ -72,7 +72,7 @@ func (s *Stripe) Charge(ctx context.Context, c Charge) (Result, error) {
 // payment_intent.succeeded/payment_failed to a resolved status keyed by the intent
 // id. Other event types return ok=false (ignored).
 //
-// proven-by: TestStripe_VerifyWebhookMapsEvents
+// proven-by: TestStripe_VerifyWebhookRequiresSecret
 func (s *Stripe) VerifyWebhook(payload []byte, signatureHeader string) (ref string, status string, ok bool, err error) {
 	if s.webhookSecret == "" {
 		return "", "", false, fmt.Errorf("stripe webhook secret not configured")
