@@ -50,7 +50,7 @@ func TestStripe_VerifyWebhookAcceptsVersionMismatch(t *testing.T) {
 	payload := []byte(`{"id":"evt_1","api_version":"2099-01-01.future","type":"payment_intent.succeeded","data":{"object":{"id":"pi_abc"}}}`)
 	ts := time.Now().Unix()
 	mac := hmac.New(sha256.New, []byte(secret))
-	mac.Write([]byte(fmt.Sprintf("%d.%s", ts, payload)))
+	fmt.Fprintf(mac, "%d.%s", ts, payload)
 	sig := fmt.Sprintf("t=%d,v1=%s", ts, hex.EncodeToString(mac.Sum(nil)))
 
 	ref, status, ok, err := s.VerifyWebhook(payload, sig)
