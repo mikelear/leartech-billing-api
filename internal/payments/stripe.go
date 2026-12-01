@@ -79,7 +79,13 @@ func (s *Stripe) VerifyWebhook(payload []byte, signatureHeader string) (ref stri
 	if s.webhookSecret == "" {
 		return "", "", false, fmt.Errorf("stripe webhook secret not configured")
 	}
-	event, err := webhook.ConstructEvent(payload, signatureHeader, s.webhookSecret)
+	// IgnoreAPIVersionMismatch: the Stripe account's webhook API version may differ
+	// from the SDK's pinned version. We read only the event TYPE and the PaymentIntent
+	// id, both stable across versions, so the mismatch is accepted rather than dropping
+	// a correctly-signed event.
+	// proven-by: TestStripe_VerifyWebhookAcceptsVersionMismatch
+	event, err := webhook.ConstructEventWithOptions(payload, signatureHeader, s.webhookSecret,
+		webhook.ConstructEventOptions{IgnoreAPIVersionMismatch: true})
 	if err != nil {
 		return "", "", false, fmt.Errorf("stripe webhook signature: %w", err)
 	}
