@@ -115,6 +115,16 @@ func (s *PostgresStore) GetIntentByOrder(ctx context.Context, orderID string) (*
 	return scanIntent(s.pool.QueryRow(ctx, `SELECT `+intentCols+` FROM payment_intents WHERE order_id=$1 ORDER BY created_at DESC LIMIT 1`, orderID))
 }
 
+// GetIntentByProviderRef implements Store.
+func (s *PostgresStore) GetIntentByProviderRef(ctx context.Context, providerRef string) (*PaymentIntent, error) {
+	row := s.pool.QueryRow(ctx, `SELECT `+intentCols+` FROM payment_intents WHERE provider_ref=$1`, providerRef)
+	p, err := scanIntent(row)
+	if err == pgx.ErrNoRows {
+		return nil, nil
+	}
+	return p, err
+}
+
 // SetIntentStatus implements Store.
 func (s *PostgresStore) SetIntentStatus(ctx context.Context, id, status, providerRef string) error {
 	_, err := s.pool.Exec(ctx, `UPDATE payment_intents SET status=$2, provider_ref=COALESCE(NULLIF($3,''),provider_ref) WHERE id=$1`, id, status, providerRef)

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -30,6 +31,7 @@ func testRouter(h *Handler, tenant, user string) *gin.Engine {
 	grp := r.Group("/api/v1")
 	grp.Use(withClaims(tenant, user))
 	h.RegisterGated(grp, func(c *gin.Context) { c.Next() }, func(c *gin.Context) { c.Next() })
+	h.RegisterPublic(grp)
 	return r
 }
 
@@ -175,5 +177,89 @@ func TestOrder_PlanCodeRequired(t *testing.T) {
 	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/orders", bytes.NewReader(body)))
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("missing planCode: code = %d, want 400", w.Code)
+	}
+}
+
+// stubAsyncProvider is a PSP that returns requires_payment (like Stripe) and whose
+// webhook verifier we drive directly, to prove the async settle path without network.
+type stubAsyncProvider struct{ ref, status string }
+
+func (s stubAsyncProvider) Charge(_ context.Context, c payments.Charge) (payments.Result, error) {
+	if c.AmountMicros <= 0 {
+		return payments.Result{Status: payments.StatusSucceeded, Provider: "stub"}, nil
+	}
+	return payments.Result{Status: payments.StatusRequiresPayment, ProviderRef: s.ref, ClientSecret: "cs_test", Provider: "stub"}, nil
+}
+func (s stubAsyncProvider) Name() string { return "stub" }
+func (s stubAsyncProvider) VerifyWebhook(_ []byte, _ string) (string, string, bool, error) {
+	return s.ref, s.status, true, nil
+}
+
+// An async payment: pay returns 202 + clientSecret and leaves the order awaiting;
+// the webhook then settles it to paid (and the entitlement runs for a named cluster).
+//
+// proven-by: TestStripeWebhook_SettlesOrder
+func TestStripeWebhook_SettlesOrder(t *testing.T) {
+	st := store.NewFake()
+	prov := stubAsyncProvider{ref: "pi_123", status: payments.StatusSucceeded}
+	h := New(st, prov, subscription.Noop{}, nil)
+	r := testRouter(h, "tenant-1", "user-1")
+
+	// A non-zero, cluster-named order (so entitlement runs on settle).
+	body, _ := json.Marshal(map[string]string{"planCode": "payg", "clusterName": "acme-prod"})
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/orders", bytes.NewReader(body)))
+	var o store.Order
+	_ = json.Unmarshal(w.Body.Bytes(), &o)
+
+	// pay => 202 Accepted, order still awaiting
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/orders/"+o.ID+"/pay", nil))
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("pay async: code = %d, want 202; body %s", w.Code, w.Body.String())
+	}
+	if cur, _ := st.GetOrder(context.Background(), o.ID); cur.Status != store.OrderAwaitingPayment {
+		t.Errorf("order status = %q, want awaiting_payment before webhook", cur.Status)
+	}
+
+	// webhook => settles to paid
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/stripe", bytes.NewReader([]byte("{}"))))
+	if w.Code != http.StatusOK {
+		t.Fatalf("webhook: code = %d, want 200", w.Code)
+	}
+	if cur, _ := st.GetOrder(context.Background(), o.ID); cur.Status != store.OrderPaid {
+		t.Errorf("order status = %q, want paid after webhook", cur.Status)
+	}
+}
+
+// A failed-payment webhook leaves the order failed.
+func TestStripeWebhook_FailedLeavesOrderFailed(t *testing.T) {
+	st := store.NewFake()
+	prov := stubAsyncProvider{ref: "pi_fail", status: payments.StatusFailed}
+	h := New(st, prov, subscription.Noop{}, nil)
+	r := testRouter(h, "tenant-1", "user-1")
+	body, _ := json.Marshal(map[string]string{"planCode": "payg", "clusterName": "acme-prod"})
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/orders", bytes.NewReader(body)))
+	var o store.Order
+	_ = json.Unmarshal(w.Body.Bytes(), &o)
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/orders/"+o.ID+"/pay", nil))
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/stripe", bytes.NewReader([]byte("{}"))))
+	if cur, _ := st.GetOrder(context.Background(), o.ID); cur.Status != store.OrderFailed {
+		t.Errorf("order status = %q, want failed", cur.Status)
+	}
+}
+
+// The mock provider has no webhook verifier — the route 404s.
+func TestStripeWebhook_NoProvider404(t *testing.T) {
+	h := New(store.NewFake(), payments.NewMock(), subscription.Noop{}, nil)
+	r := testRouter(h, "tenant-1", "user-1")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/stripe", bytes.NewReader([]byte("{}"))))
+	if w.Code != http.StatusNotFound {
+		t.Errorf("webhook with mock: code = %d, want 404", w.Code)
 	}
 }

@@ -10,6 +10,7 @@ require (
 	github.com/jackc/pgx/v5 v5.9.2
 	github.com/mikelear/leartech-go-common v1.18.5
 	github.com/rs/zerolog v1.34.0
+	github.com/stripe/stripe-go/v81 v81.4.0
 	github.com/swaggo/swag v1.16.6
 )
 

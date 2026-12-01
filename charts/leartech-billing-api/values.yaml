@@ -132,3 +132,15 @@ maestro-event-registration:
         - order_id
         - cluster_name
         - plan_code
+
+# Payment provider (PSP). Default "mock" accepts any authenticated charge (preview +
+# dev). "stripe" takes real payment via a Stripe PaymentIntent, confirmed on the
+# signed webhook. The Stripe keys are NEVER in values — they are synced from the
+# cluster secret backend (GSM/AKV) by an ExternalSecret the umbrella defines, and
+# referenced here by secretName only.
+payment:
+  provider: mock
+  stripe:
+    secretName: ""          # ExternalSecret name holding the Stripe keys; empty = no stripe
+    secretKey: secret-key   # the key within that secret for the Stripe SECRET key
+    webhookSecretKey: webhook-secret  # the key within that secret for the webhook signing secret

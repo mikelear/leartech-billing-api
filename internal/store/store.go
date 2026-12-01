@@ -16,5 +16,7 @@ type Store interface {
 	CreateIntent(ctx context.Context, p *PaymentIntent) error
 	GetIntent(ctx context.Context, id string) (*PaymentIntent, error)
 	GetIntentByOrder(ctx context.Context, orderID string) (*PaymentIntent, error)
+	// GetIntentByProviderRef finds the intent by the PSP's charge id (the webhook key).
+	GetIntentByProviderRef(ctx context.Context, providerRef string) (*PaymentIntent, error)
 	SetIntentStatus(ctx context.Context, id, status, providerRef string) error
 }

@@ -76,6 +76,23 @@ spec:
           value: {{ .Values.maestro.audience | default "leartech-maestro-service" | quote }}
         {{- end }}
         {{- end }}
+        # Payment provider (PSP) selection. "mock" (default) accepts any authenticated
+        # charge; "stripe" creates a PaymentIntent and settles via the webhook.
+        - name: LEARTECH_PAYMENT_PROVIDER
+          value: {{ .Values.payment.provider | default "mock" | quote }}
+        {{- if .Values.payment.stripe.secretName }}
+        # Stripe keys — synced from the cluster secret backend by ESO (NEVER in values).
+        - name: LEARTECH_STRIPE_SECRET_KEY
+          valueFrom:
+            secretKeyRef:
+              name: {{ .Values.payment.stripe.secretName }}
+              key: {{ .Values.payment.stripe.secretKey | default "secret-key" }}
+        - name: LEARTECH_STRIPE_WEBHOOK_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: {{ .Values.payment.stripe.secretName }}
+              key: {{ .Values.payment.stripe.webhookSecretKey | default "webhook-secret" }}
+        {{- end }}
         # NO CLIENT CREDENTIALS ARE MOUNTED, DELIBERATELY.
         - name: LEARTECH_CORS_ALLOWED_ORIGINS
           value: {{ join "," (.Values.cors.allowedOrigins | default list) | quote }}

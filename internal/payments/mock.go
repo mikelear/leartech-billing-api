@@ -20,7 +20,7 @@ func NewMock() *Mock { return &Mock{} }
 //
 // proven-by: TestMock_AlwaysSucceeds
 func (m *Mock) Charge(_ context.Context, _ Charge) (Result, error) {
-	return Result{Status: "succeeded", Provider: "mock"}, nil
+	return Result{Status: StatusSucceeded, Provider: "mock"}, nil
 }
 
 // Name implements Provider.
