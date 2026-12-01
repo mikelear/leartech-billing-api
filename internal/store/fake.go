@@ -103,6 +103,17 @@ func (f *Fake) GetIntentByOrder(_ context.Context, orderID string) (*PaymentInte
 	return nil, nil
 }
 
+// GetIntentByProviderRef implements store.Store.
+func (f *Fake) GetIntentByProviderRef(_ context.Context, providerRef string) (*PaymentIntent, error) {
+	for _, p := range f.Intents {
+		if p.ProviderRef == providerRef && providerRef != "" {
+			cp := *p
+			return &cp, nil
+		}
+	}
+	return nil, nil
+}
+
 // SetIntentStatus implements store.Store.
 func (f *Fake) SetIntentStatus(_ context.Context, id, status, providerRef string) error {
 	if p, ok := f.Intents[id]; ok {

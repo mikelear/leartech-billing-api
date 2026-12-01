@@ -48,6 +48,12 @@ type Config struct {
 	// client credentials; the announce audience is Maestro's.
 	MaestroBaseURL  string
 	MaestroAudience string
+
+	// Payment provider (PSP) selection + Stripe credentials. Provider defaults to
+	// "mock"; "stripe" requires the secret key (and webhook secret for async confirm).
+	PaymentProvider     string
+	StripeSecretKey     string
+	StripeWebhookSecret string
 }
 
 // Load reads the environment and returns a populated Config.
@@ -75,6 +81,10 @@ func Load() *Config {
 
 		MaestroBaseURL:  os.Getenv("LEARTECH_MAESTRO_BASE_URL"),
 		MaestroAudience: def(os.Getenv("LEARTECH_MAESTRO_AUDIENCE"), "leartech-maestro-service"),
+
+		PaymentProvider:     def(os.Getenv("LEARTECH_PAYMENT_PROVIDER"), "mock"),
+		StripeSecretKey:     os.Getenv("LEARTECH_STRIPE_SECRET_KEY"),
+		StripeWebhookSecret: os.Getenv("LEARTECH_STRIPE_WEBHOOK_SECRET"),
 	}
 }
 

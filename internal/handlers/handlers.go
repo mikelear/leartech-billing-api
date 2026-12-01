@@ -8,6 +8,9 @@
 package handlers
 
 import (
+	"context"
+	"fmt"
+	"io"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -187,29 +190,49 @@ func (h *Handler) payOrder(c *gin.Context) {
 		return
 	}
 	res, chargeErr := h.provider.Charge(ctx, payments.Charge{OrderID: o.ID, AmountMicros: o.AmountMicros, Currency: o.Currency})
-	if chargeErr != nil || res.Status != store.IntentSucceeded {
-		logIfErr(h.store.SetIntentStatus(ctx, intent.ID, store.IntentFailed, ""), "mark intent failed", o.ID)
+	if chargeErr != nil || res.Status == payments.StatusFailed {
+		logIfErr(h.store.SetIntentStatus(ctx, intent.ID, store.IntentFailed, res.ProviderRef), "mark intent failed", o.ID)
 		logIfErr(h.store.SetOrderStatus(ctx, o.ID, store.OrderFailed), "mark order failed", o.ID)
 		c.JSON(http.StatusPaymentRequired, gin.H{"error": "payment failed"})
 		return
 	}
-	logIfErr(h.store.SetIntentStatus(ctx, intent.ID, store.IntentSucceeded, res.ProviderRef), "mark intent succeeded", o.ID)
 
-	// Entitlement: assign the plan to the cluster. Only when the order already names
-	// a cluster (changing an existing cluster's plan). A new, clusterless purchase is
-	// paid here and provisions its subscription later, when cluster setup names it.
+	// Async provider (stripe, non-zero amount): the charge is not settled yet. Record
+	// the provider ref so the webhook can correlate, and hand the client_secret back
+	// for the browser to confirm. The order stays awaiting_payment until the webhook
+	// reports payment_intent.succeeded, which runs finalizePaidOrder.
+	if res.Status == payments.StatusRequiresPayment {
+		logIfErr(h.store.SetIntentStatus(ctx, intent.ID, store.IntentRequiresPayment, res.ProviderRef), "mark intent pending", o.ID)
+		c.JSON(http.StatusAccepted, gin.H{"order": o, "clientSecret": res.ClientSecret, "provider": res.Provider})
+		return
+	}
+
+	// Synchronous success (mock, or a promotion-covered £0 stripe order).
+	logIfErr(h.store.SetIntentStatus(ctx, intent.ID, store.IntentSucceeded, res.ProviderRef), "mark intent succeeded", o.ID)
+	if status, err := h.finalizePaidOrder(ctx, o); err != nil {
+		c.JSON(status, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, o)
+}
+
+// finalizePaidOrder runs the post-payment steps once a charge has SETTLED: assign the
+// plan + grant the promo (only when the order names a cluster), mark the order paid,
+// and announce billing.order.paid. It is shared by the synchronous pay path and the
+// async webhook path so both settle an order identically. It mutates o.Status on
+// success and returns (httpStatus, err) — (200, nil) when done.
+func (h *Handler) finalizePaidOrder(ctx context.Context, o *store.Order) (int, error) {
 	if o.ClusterName != "" {
 		if err := h.subs.AssignPlan(ctx, subscription.AssignRequest{
-			TenantID: tenant, ClusterName: o.ClusterName, PlanCode: o.PlanCode, Source: "self_serve",
+			TenantID: o.TenantID, ClusterName: o.ClusterName, PlanCode: o.PlanCode, Source: "self_serve",
 		}); err != nil {
 			logIfErr(h.store.SetOrderStatus(ctx, o.ID, store.OrderFailed), "mark order failed", o.ID)
 			log.Error().Err(err).Str("order", o.ID).Msg("billing: assign_plan failed; order left failed")
-			c.JSON(http.StatusBadGateway, gin.H{"error": "entitlement failed"})
-			return
+			return http.StatusBadGateway, fmt.Errorf("entitlement failed")
 		}
 		if o.PromoCode != "" {
 			if err := h.subs.GrantPromo(ctx, subscription.GrantPromoRequest{
-				TenantID: tenant, ClusterName: o.ClusterName, Code: o.PromoCode,
+				TenantID: o.TenantID, ClusterName: o.ClusterName, Code: o.PromoCode,
 			}); err != nil {
 				// The plan is already assigned; a promo-grant failure is logged, not fatal.
 				log.Warn().Err(err).Str("order", o.ID).Str("promo", o.PromoCode).Msg("billing: grant_promo failed")
@@ -218,24 +241,83 @@ func (h *Handler) payOrder(c *gin.Context) {
 	}
 
 	if err := h.store.SetOrderStatus(ctx, o.ID, store.OrderPaid); err != nil {
-		// Payment taken and plan assigned, but the paid status write failed — surface
-		// it so the inconsistency is visible rather than a silent success.
 		log.Error().Err(err).Str("order", o.ID).Msg("billing: charged + assigned but failed to mark order paid")
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "order paid but status write failed"})
-		return
+		return http.StatusInternalServerError, fmt.Errorf("order paid but status write failed")
 	}
 	o.Status = store.OrderPaid
 
-	// Announce billing.order.paid so the create-cluster journey + a notification
-	// consumer can react. Best-effort: a nil announcer (preview) or a failed announce
-	// does not fail the already-paid order.
 	if err := h.announcer.OrderPaid(ctx, notify.OrderPaidAnnotations{
-		Tenant: tenant, OrderID: o.ID, ClusterName: o.ClusterName, PlanCode: o.PlanCode,
+		Tenant: o.TenantID, OrderID: o.ID, ClusterName: o.ClusterName, PlanCode: o.PlanCode,
 	}); err != nil {
 		log.Warn().Err(err).Str("order", o.ID).Msg("billing: order paid but announce failed")
 	}
+	return http.StatusOK, nil
+}
 
-	c.JSON(http.StatusOK, o)
+// stripeWebhook settles an async Stripe payment. Stripe POSTs a signed event when a
+// PaymentIntent succeeds/fails; stripeWebhook verifies the signature, finds the
+// intent by its provider ref, and on success runs finalizePaidOrder. The route takes
+// no bearer (Stripe presents none); the signature is the auth. A provider without a
+// WebhookVerifier (mock) is refused here.
+//
+// proven-by: TestStripeWebhook_SettlesOrder, TestStripeWebhook_NoProvider404
+func (h *Handler) stripeWebhook(c *gin.Context) {
+	verifier, ok := h.provider.(payments.WebhookVerifier)
+	if !ok {
+		c.JSON(http.StatusNotFound, gin.H{"error": "no webhook provider configured"})
+		return
+	}
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "read body"})
+		return
+	}
+	ref, status, act, err := verifier.VerifyWebhook(body, c.GetHeader("Stripe-Signature"))
+	if err != nil {
+		// A bad signature is rejected here (a forged event).
+		log.Warn().Err(err).Msg("billing: stripe webhook verification failed")
+		c.JSON(http.StatusBadRequest, gin.H{"error": "signature verification failed"})
+		return
+	}
+	if !act {
+		c.Status(http.StatusOK) // an event type we don't act on — ack it so Stripe stops retrying
+		return
+	}
+
+	intent, err := h.store.GetIntentByProviderRef(c.Request.Context(), ref)
+	if err != nil || intent == nil {
+		// Unknown ref: ack (so Stripe stops), but log — it may be an event for an
+		// intent from another environment sharing the webhook.
+		log.Warn().Str("ref", ref).Msg("billing: stripe webhook for unknown intent")
+		c.Status(http.StatusOK)
+		return
+	}
+
+	ctx := c.Request.Context()
+	if status == payments.StatusFailed {
+		logIfErr(h.store.SetIntentStatus(ctx, intent.ID, store.IntentFailed, ref), "mark intent failed", intent.OrderID)
+		logIfErr(h.store.SetOrderStatus(ctx, intent.OrderID, store.OrderFailed), "mark order failed", intent.OrderID)
+		c.Status(http.StatusOK)
+		return
+	}
+
+	logIfErr(h.store.SetIntentStatus(ctx, intent.ID, store.IntentSucceeded, ref), "mark intent succeeded", intent.OrderID)
+	o, err := h.store.GetOrder(ctx, intent.OrderID)
+	if err != nil || o == nil {
+		log.Error().Str("order", intent.OrderID).Msg("billing: webhook settled but order not found")
+		c.Status(http.StatusOK)
+		return
+	}
+	if o.Status == store.OrderPaid || o.Status == store.OrderActive {
+		c.Status(http.StatusOK) // already settled (duplicate webhook) — idempotent
+		return
+	}
+	if _, err := h.finalizePaidOrder(ctx, o); err != nil {
+		log.Error().Err(err).Str("order", o.ID).Msg("billing: webhook finalize failed")
+		// Still ack 200: Stripe retries don't help a downstream (subscription-api)
+		// failure; the order is left failed for a human/retry.
+	}
+	c.Status(http.StatusOK)
 }
 
 // logIfErr logs a non-nil error from a best-effort status write with the order id,
@@ -264,4 +346,11 @@ func (h *Handler) RegisterGated(r *gin.RouterGroup, readGate, writeGate gin.Hand
 	r.GET("/orders/:id", readGate, h.getOrder)
 	r.POST("/orders", writeGate, h.createOrder)
 	r.POST("/orders/:id/pay", writeGate, h.payOrder)
+}
+
+// RegisterPublic mounts the ungated routes. The Stripe webhook lives here because
+// Stripe presents no token; stripeWebhook verifies the body signature instead.
+// proven-by: TestStripeWebhook_SettlesOrder
+func (h *Handler) RegisterPublic(r *gin.RouterGroup) {
+	r.POST("/webhooks/stripe", h.stripeWebhook)
 }

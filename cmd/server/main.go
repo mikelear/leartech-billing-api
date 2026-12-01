@@ -81,7 +81,15 @@ func run() error {
 	}
 
 	// Payment provider — mock during preview (any authenticated order succeeds).
-	pay := payments.NewMock()
+	pay, err := payments.New(payments.Config{Provider: cfg.PaymentProvider, StripeSecretKey: cfg.StripeSecretKey})
+	if err != nil {
+		return fmt.Errorf("payments provider: %w", err)
+	}
+	// Give the Stripe adapter its webhook secret so it can verify inbound events.
+	if sp, ok := pay.(*payments.Stripe); ok && cfg.StripeWebhookSecret != "" {
+		pay = sp.WithWebhookSecret(cfg.StripeWebhookSecret)
+	}
+	log.Info().Str("provider", pay.Name()).Msg("billing: payment provider selected")
 
 	// subscription-api s2s client — assign the plan on a paid order. Noop when no
 	// s2s creds (dev/preview), so an order still completes locally.
@@ -144,6 +152,7 @@ func run() error {
 		readGate := middleware.MultiAudience(primary, extras, ScopeRead, ScopeWrite)
 		writeGate := middleware.MultiAudience(primary, extras, ScopeWrite)
 		h.RegisterGated(grp, readGate, writeGate)
+		h.RegisterPublic(grp)
 		log.Info().Str("audience", cfg.Auth.Audience).Int("extra_audiences", len(extras)).
 			Msg("billing: routes registered")
 	} else {
