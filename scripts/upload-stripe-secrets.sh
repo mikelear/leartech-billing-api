@@ -12,7 +12,7 @@
 #   PROJECT=product-first  ./scripts/upload-stripe-secrets.sh
 #
 # The webhook secret (whsec_...) is shown by Stripe when you create the webhook
-# endpoint (https://billing-api-ship-proven.jx.leartech.com/api/v1/webhooks/stripe).
+# endpoint pointing at the billing-api host's /api/v1/webhooks/stripe path.
 set -euo pipefail
 
 PROJECT="${PROJECT:-product-first}"

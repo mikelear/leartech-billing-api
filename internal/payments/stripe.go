@@ -24,10 +24,12 @@ func NewStripe(secretKey string) *Stripe {
 	return &Stripe{secretKey: secretKey}
 }
 
-// WithWebhookSecret returns a copy configured to verify webhook signatures.
+// WithWebhookSecret returns a new Stripe configured to verify webhook signatures,
+// leaving the receiver unchanged (no shared-pointer mutation).
 func (s *Stripe) WithWebhookSecret(whSecret string) *Stripe {
-	s.webhookSecret = whSecret
-	return s
+	cp := *s
+	cp.webhookSecret = whSecret
+	return &cp
 }
 
 // Name implements Provider.
