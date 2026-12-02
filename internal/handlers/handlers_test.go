@@ -65,10 +65,12 @@ func TestOrder_PromoFlowEndsPaid(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("pay: %d %s", w.Code, w.Body.String())
 	}
-	var paid store.Order
-	_ = json.Unmarshal(w.Body.Bytes(), &paid)
-	if paid.Status != store.OrderPaid {
-		t.Errorf("after pay status = %q, want paid", paid.Status)
+	var payResp struct {
+		Order store.Order `json:"order"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &payResp)
+	if payResp.Order.Status != store.OrderPaid {
+		t.Errorf("after pay status = %q, want paid", payResp.Order.Status)
 	}
 }
 
@@ -146,10 +148,12 @@ func TestOrder_ClusterlessPurchaseEndsPaid(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("pay clusterless: %d %s", w.Code, w.Body.String())
 	}
-	var paid store.Order
-	_ = json.Unmarshal(w.Body.Bytes(), &paid)
-	if paid.Status != store.OrderPaid {
-		t.Errorf("status = %q, want paid", paid.Status)
+	var payResp struct {
+		Order store.Order `json:"order"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &payResp)
+	if payResp.Order.Status != store.OrderPaid {
+		t.Errorf("status = %q, want paid", payResp.Order.Status)
 	}
 }
 
