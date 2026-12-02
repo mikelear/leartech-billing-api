@@ -177,7 +177,7 @@ func (h *Handler) payOrder(c *gin.Context) {
 		return
 	}
 	if o.Status == store.OrderPaid || o.Status == store.OrderActive {
-		c.JSON(http.StatusOK, o) // idempotent
+		c.JSON(http.StatusOK, gin.H{"order": o}) // idempotent, uniform {order} shape
 		return
 	}
 
@@ -207,13 +207,14 @@ func (h *Handler) payOrder(c *gin.Context) {
 		return
 	}
 
-	// Synchronous success (mock, or a promotion-covered £0 stripe order).
+	// Synchronous success (mock, or a promotion-covered £0 stripe order). Return the
+	// same {order, ...} shape as the async path so the client parses pay uniformly.
 	logIfErr(h.store.SetIntentStatus(ctx, intent.ID, store.IntentSucceeded, res.ProviderRef), "mark intent succeeded", o.ID)
 	if status, err := h.finalizePaidOrder(ctx, o); err != nil {
 		c.JSON(status, gin.H{"error": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, o)
+	c.JSON(http.StatusOK, gin.H{"order": o, "provider": res.Provider})
 }
 
 // finalizePaidOrder runs the post-payment steps once a charge has SETTLED: assign the
