@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -60,19 +61,63 @@ func TestMigrations_PresentAndWiredWhenEnabledWithDB(t *testing.T) {
 	}
 }
 
-// The chart-packaged SQL must be byte-identical to the repo-root migrations/.
+// THE CHART PACKAGES EVERY MIGRATION, NOT ONLY THE FIRST ONE.
 //
-// proven-by: TestMigrations_PackagedSQLMatchesRepoRoot
-func TestMigrations_PackagedSQLMatchesRepoRoot(t *testing.T) {
-	root, err := os.ReadFile(filepath.Join("..", "..", "migrations", "0001_initial.sql"))
+// The goose Job runs against the chart's own files/migrations/, while the schema is
+// authored in the repo-root migrations/. Forgetting to copy one gives a release that
+// reports success against a database still on the old shape — and a test that compared
+// only 0001 could not see it.
+//
+// proven-by: TestMigrations_EveryRootMigrationIsPackagedIdentically
+func TestMigrations_EveryRootMigrationIsPackagedIdentically(t *testing.T) {
+	root := filepath.Join("..", "..", "migrations")
+	packaged := filepath.Join(chartDir, "files", "migrations")
+
+	entries, err := os.ReadDir(root)
 	if err != nil {
-		t.Fatalf("read repo-root migration: %v", err)
+		t.Fatalf("read %s: %v", root, err)
 	}
-	packaged, err := os.ReadFile(filepath.Join(chartDir, "files", "migrations", "0001_initial.sql"))
+	var names []string
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".sql") {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names)
+	if len(names) == 0 {
+		t.Fatalf("no .sql migrations in %s — this test would prove nothing", root)
+	}
+
+	for _, name := range names {
+		want, err := os.ReadFile(filepath.Join(root, name))
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		got, err := os.ReadFile(filepath.Join(packaged, name))
+		if err != nil {
+			t.Fatalf("%s is in migrations/ and NOT in the chart's files/migrations/: the "+
+				"goose Job runs against the chart's copy, so this migration would never be "+
+				"applied while the release reported success", name)
+		}
+		if string(got) != string(want) {
+			t.Fatalf("%s differs between migrations/ and the chart's copy; keep them "+
+				"identical so what is reviewed is what is applied", name)
+		}
+	}
+
+	// And nothing packaged without a source here: a stray file would run on every
+	// install with no reviewed migration behind it.
+	packed, err := os.ReadDir(packaged)
 	if err != nil {
-		t.Fatalf("read chart-packaged migration: %v", err)
+		t.Fatalf("read %s: %v", packaged, err)
 	}
-	if string(root) != string(packaged) {
-		t.Fatal("chart files/migrations differs from repo-root migrations; keep them identical")
+	for _, e := range packed {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".sql") {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(root, e.Name())); err != nil {
+			t.Errorf("%s is packaged but has no source in migrations/ — an unreviewed "+
+				"migration would run on every install", e.Name())
+		}
 	}
 }
