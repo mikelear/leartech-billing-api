@@ -30,7 +30,7 @@ spec:
           workingDir: /workspace/source
           env:
           - name: SwaggerServiceName
-            value: PlanApi
+            value: BillingApi
           - name: SpecPath
             value: ./docs/swagger.json
           - name: OutputLanguages
