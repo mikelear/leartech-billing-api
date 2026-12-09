@@ -9,6 +9,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -137,7 +138,22 @@ func (h *Handler) createOrder(c *gin.Context) {
 	}
 	amount := planAmountMicros(req.PlanCode)
 	if req.PromoCode != "" {
-		amount = 0 // a promotion covers the order during preview
+		// Only a code subscription-api VALIDATES may zero the amount — the caller's
+		// word is not money. An invalid code answers 409 with the machine reason.
+		user := subjectOf(c)
+		if _, err := h.subs.ValidatePromo(ctx, subscription.ValidatePromoRequest{
+			Code: req.PromoCode, TenantID: tenant, UserID: user,
+		}); err != nil {
+			var ve *subscription.ValidatePromoError
+			if errors.As(err, &ve) {
+				c.JSON(http.StatusConflict, gin.H{"error": "promo_invalid", "reason": ve.Reason})
+				return
+			}
+			// subscription-api unreachable: refuse rather than guess a £0.
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "promo validation unavailable"})
+			return
+		}
+		amount = 0
 	}
 	o := &store.Order{
 		TenantID:     tenant,
@@ -233,10 +249,15 @@ func (h *Handler) finalizePaidOrder(ctx context.Context, o *store.Order) (int, e
 		}
 		if o.PromoCode != "" {
 			if err := h.subs.GrantPromo(ctx, subscription.GrantPromoRequest{
-				TenantID: o.TenantID, ClusterName: o.ClusterName, Code: o.PromoCode,
+				TenantID: o.TenantID, UserID: o.CreatedBy, ClusterName: o.ClusterName,
+				Code: o.PromoCode, OrderID: o.ID,
 			}); err != nil {
-				// The plan is already assigned; a promo-grant failure is logged, not fatal.
-				log.Warn().Err(err).Str("order", o.ID).Str("promo", o.PromoCode).Msg("billing: grant_promo failed")
+				// A promo-covered order was charged £0 on the promo's promise; a failed
+				// grant means the entitlement was never delivered, so the order FAILS
+				// rather than sitting paid-with-no-promo.
+				logIfErr(h.store.SetOrderStatus(ctx, o.ID, store.OrderFailed), "mark order failed", o.ID)
+				log.Error().Err(err).Str("order", o.ID).Str("promo", o.PromoCode).Msg("billing: grant_promo failed; order failed")
+				return http.StatusBadGateway, fmt.Errorf("promotion could not be applied")
 			}
 		}
 	}

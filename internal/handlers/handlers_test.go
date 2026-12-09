@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -265,5 +266,96 @@ func TestStripeWebhook_NoProvider404(t *testing.T) {
 	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/stripe", bytes.NewReader([]byte("{}"))))
 	if w.Code != http.StatusNotFound {
 		t.Errorf("webhook with mock: code = %d, want 404", w.Code)
+	}
+}
+
+// stubSubs lets a test decide per-call what subscription-api answers.
+type stubSubs struct {
+	assign   func(subscription.AssignRequest) error
+	grant    func(subscription.GrantPromoRequest) error
+	validate func(subscription.ValidatePromoRequest) (*subscription.PromoGrant, error)
+}
+
+func (s stubSubs) AssignPlan(_ context.Context, r subscription.AssignRequest) error {
+	if s.assign == nil {
+		return nil
+	}
+	return s.assign(r)
+}
+func (s stubSubs) GrantPromo(_ context.Context, r subscription.GrantPromoRequest) error {
+	if s.grant == nil {
+		return nil
+	}
+	return s.grant(r)
+}
+func (s stubSubs) ValidatePromo(_ context.Context, r subscription.ValidatePromoRequest) (*subscription.PromoGrant, error) {
+	if s.validate == nil {
+		return &subscription.PromoGrant{}, nil
+	}
+	return s.validate(r)
+}
+
+// TestOrder_InvalidPromoIsRejectedWithReason proves an order naming a code that
+// subscription-api rejects answers 409 {error: promo_invalid, reason} and is never
+// created at £0.
+func TestOrder_InvalidPromoIsRejectedWithReason(t *testing.T) {
+	for _, reason := range []string{"expired", "already_redeemed", "not_assigned", "unknown"} {
+		h := New(store.NewFake(), payments.NewMock(), stubSubs{validate: func(subscription.ValidatePromoRequest) (*subscription.PromoGrant, error) {
+			return nil, &subscription.ValidatePromoError{Reason: reason}
+		}}, nil)
+		r := testRouter(h, "tenant-1", "user-1")
+		body, _ := json.Marshal(map[string]string{"planCode": "payg", "clusterName": "acme-eu", "promoCode": "SP-BAD1-CODE"})
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/orders", bytes.NewReader(body)))
+		if w.Code != http.StatusConflict {
+			t.Fatalf("reason %s: create = %d %s", reason, w.Code, w.Body.String())
+		}
+		var resp struct {
+			Error  string `json:"error"`
+			Reason string `json:"reason"`
+		}
+		_ = json.Unmarshal(w.Body.Bytes(), &resp)
+		if resp.Error != "promo_invalid" || resp.Reason != reason {
+			t.Errorf("reason %s: body = %+v", reason, resp)
+		}
+	}
+}
+
+// TestOrder_PromoUnreachableRefusesZero proves a subscription-api outage answers
+// 503 rather than guessing a £0 order on the caller's word.
+func TestOrder_PromoUnreachableRefusesZero(t *testing.T) {
+	h := New(store.NewFake(), payments.NewMock(), stubSubs{validate: func(subscription.ValidatePromoRequest) (*subscription.PromoGrant, error) {
+		return nil, errors.New("connection refused")
+	}}, nil)
+	r := testRouter(h, "tenant-1", "user-1")
+	body, _ := json.Marshal(map[string]string{"planCode": "payg", "clusterName": "acme-eu", "promoCode": "WHATEVER"})
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/orders", bytes.NewReader(body)))
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("create = %d %s", w.Code, w.Body.String())
+	}
+}
+
+// TestPay_PromoGrantFailureFailsOrder proves a £0 promo-covered order whose grant
+// fails ends FAILED, not paid-without-entitlement.
+func TestPay_PromoGrantFailureFailsOrder(t *testing.T) {
+	h := New(store.NewFake(), payments.NewMock(), stubSubs{grant: func(subscription.GrantPromoRequest) error {
+		return errors.New("grant rejected")
+	}}, nil)
+	r := testRouter(h, "tenant-1", "user-1")
+	body, _ := json.Marshal(map[string]string{"planCode": "payg", "clusterName": "acme-eu", "promoCode": "LAUNCH-2026"})
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/orders", bytes.NewReader(body)))
+	var created store.Order
+	_ = json.Unmarshal(w.Body.Bytes(), &created)
+
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/orders/"+created.ID+"/pay", nil))
+	if w.Code != http.StatusBadGateway {
+		t.Fatalf("pay = %d %s", w.Code, w.Body.String())
+	}
+	updated, _ := h.store.GetOrder(context.Background(), created.ID)
+	if updated.Status != store.OrderFailed {
+		t.Errorf("order status = %q, want failed", updated.Status)
 	}
 }
