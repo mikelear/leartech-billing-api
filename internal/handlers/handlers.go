@@ -252,9 +252,9 @@ func (h *Handler) finalizePaidOrder(ctx context.Context, o *store.Order) (int, e
 				TenantID: o.TenantID, UserID: o.CreatedBy, ClusterName: o.ClusterName,
 				Code: o.PromoCode, OrderID: o.ID,
 			}); err != nil {
-				// A promo-covered order was charged £0 on the promo's promise; a failed
-				// grant means the entitlement was never delivered, so the order FAILS
-				// rather than sitting paid-with-no-promo.
+				// A failed grant on a £0 order leaves it paid-without-entitlement.
+				//
+				// proven-by: TestPay_PromoGrantFailureFailsOrder
 				logIfErr(h.store.SetOrderStatus(ctx, o.ID, store.OrderFailed), "mark order failed", o.ID)
 				log.Error().Err(err).Str("order", o.ID).Str("promo", o.PromoCode).Msg("billing: grant_promo failed; order failed")
 				return http.StatusBadGateway, fmt.Errorf("promotion could not be applied")
