@@ -48,3 +48,10 @@ post-upgrade Job (`migrations.enabled` + `database.secretName`); the chart-packa
 SQL is kept byte-identical to `migrations/` and a test enforces it. Empty
 `DATABASE_URL` runs DB-less (preview): `/health` answers and the gated routes stay
 auth-closed.
+
+## OpenAPI SDKs
+
+The release pipeline publishes generated clients (`openapi-generation`) as
+`@mikelear/leartech-billing-api-*` — the Angular one is what leartech-billing-web
+consumes. Publishing runs on the az build cluster (the single openapi publisher);
+this repo is registered there as of jx-build-cluster-akv#2357.
