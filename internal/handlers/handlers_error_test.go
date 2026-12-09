@@ -29,6 +29,9 @@ func (failSubs) AssignPlan(context.Context, subscription.AssignRequest) error {
 	return errors.New("assign failed")
 }
 func (failSubs) GrantPromo(context.Context, subscription.GrantPromoRequest) error { return nil }
+func (failSubs) ValidatePromo(context.Context, subscription.ValidatePromoRequest) (*subscription.PromoGrant, error) {
+	return &subscription.PromoGrant{}, nil
+}
 
 func createPaygOrder(t *testing.T, h *Handler) store.Order {
 	t.Helper()
