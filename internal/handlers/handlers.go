@@ -245,7 +245,9 @@ func (h *Handler) finalizePaidOrder(ctx context.Context, o *store.Order) (int, e
 	if o.PromoCode != "" {
 		if g, verr := h.subs.ValidatePromo(ctx, subscription.ValidatePromoRequest{
 			Code: o.PromoCode, TenantID: o.TenantID, UserID: o.CreatedBy,
-		}); verr == nil && g != nil && g.PlanCode != "" {
+		}); verr != nil {
+			log.Debug().Err(verr).Str("order", o.ID).Str("promo", o.PromoCode).Msg("billing: promo plan hint unavailable; order plan stands")
+		} else if g != nil && g.PlanCode != "" {
 			planCode = g.PlanCode
 		}
 	}
