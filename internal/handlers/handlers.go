@@ -239,26 +239,37 @@ func (h *Handler) payOrder(c *gin.Context) {
 // async webhook path so both settle an order identically. It mutates o.Status on
 // success and returns (httpStatus, err) — (200, nil) when done.
 func (h *Handler) finalizePaidOrder(ctx context.Context, o *store.Order) (int, error) {
-	if o.ClusterName != "" {
-		if err := h.subs.AssignPlan(ctx, subscription.AssignRequest{
-			TenantID: o.TenantID, ClusterName: o.ClusterName, PlanCode: o.PlanCode, Source: "self_serve",
-		}); err != nil {
-			logIfErr(h.store.SetOrderStatus(ctx, o.ID, store.OrderFailed), "mark order failed", o.ID)
-			log.Error().Err(err).Str("order", o.ID).Msg("billing: assign_plan failed; order left failed")
-			return http.StatusBadGateway, fmt.Errorf("entitlement failed")
+	// ALWAYS assign on pay, even when the order names no cluster: the subscription
+	// is created clusterless (bound_at NULL) and the credit is consumed when the
+	// cluster is built. A paid order that mints no subscription is money with no
+	// entitlement.
+	cluster := o.ClusterName
+	planCode := o.PlanCode
+	if o.PromoCode != "" {
+		if g, verr := h.subs.ValidatePromo(ctx, subscription.ValidatePromoRequest{
+			Code: o.PromoCode, TenantID: o.TenantID, UserID: o.CreatedBy,
+		}); verr == nil && g != nil && g.PlanCode != "" {
+			planCode = g.PlanCode
 		}
-		if o.PromoCode != "" {
-			if err := h.subs.GrantPromo(ctx, subscription.GrantPromoRequest{
-				TenantID: o.TenantID, UserID: o.CreatedBy, ClusterName: o.ClusterName,
-				Code: o.PromoCode, OrderID: o.ID,
-			}); err != nil {
-				// A failed grant on a £0 order leaves it paid-without-entitlement.
-				//
-				// proven-by: TestPay_PromoGrantFailureFailsOrder
-				logIfErr(h.store.SetOrderStatus(ctx, o.ID, store.OrderFailed), "mark order failed", o.ID)
-				log.Error().Err(err).Str("order", o.ID).Str("promo", o.PromoCode).Msg("billing: grant_promo failed; order failed")
-				return http.StatusBadGateway, fmt.Errorf("promotion could not be applied")
-			}
+	}
+	if err := h.subs.AssignPlan(ctx, subscription.AssignRequest{
+		TenantID: o.TenantID, ClusterName: cluster, PlanCode: planCode, Source: "self_serve", OrderID: o.ID,
+	}); err != nil {
+		logIfErr(h.store.SetOrderStatus(ctx, o.ID, store.OrderFailed), "mark order failed", o.ID)
+		log.Error().Err(err).Str("order", o.ID).Msg("billing: assign_plan failed; order left failed")
+		return http.StatusBadGateway, fmt.Errorf("entitlement failed")
+	}
+	if o.PromoCode != "" && o.ClusterName != "" {
+		if err := h.subs.GrantPromo(ctx, subscription.GrantPromoRequest{
+			TenantID: o.TenantID, UserID: o.CreatedBy, ClusterName: o.ClusterName,
+			Code: o.PromoCode, OrderID: o.ID,
+		}); err != nil {
+			// A failed grant on a £0 order leaves it paid-without-entitlement.
+			//
+			// proven-by: TestPay_PromoGrantFailureFailsOrder
+			logIfErr(h.store.SetOrderStatus(ctx, o.ID, store.OrderFailed), "mark order failed", o.ID)
+			log.Error().Err(err).Str("order", o.ID).Str("promo", o.PromoCode).Msg("billing: grant_promo failed; order failed")
+			return http.StatusBadGateway, fmt.Errorf("promotion could not be applied")
 		}
 	}
 

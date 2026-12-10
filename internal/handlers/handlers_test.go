@@ -359,3 +359,33 @@ func TestPay_PromoGrantFailureFailsOrder(t *testing.T) {
 		t.Errorf("order status = %q, want failed", updated.Status)
 	}
 }
+
+// TestPay_ClusterlessOrderAssignsSubscription proves a NEW purchase (no cluster
+// name) still mints its subscription at pay — the credit that "Add a cluster"
+// later consumes. The order carries its id, so bind can find it.
+func TestPay_ClusterlessOrderAssignsSubscription(t *testing.T) {
+	var gotAssign subscription.AssignRequest
+	h := New(store.NewFake(), payments.NewMock(), stubSubs{assign: func(r subscription.AssignRequest) error {
+		gotAssign = r
+		return nil
+	}}, nil)
+	r := testRouter(h, "tenant-1", "user-1")
+
+	body, _ := json.Marshal(map[string]string{"planCode": "payg"})
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/orders", bytes.NewReader(body)))
+	var created store.Order
+	_ = json.Unmarshal(w.Body.Bytes(), &created)
+
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/orders/"+created.ID+"/pay", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("pay = %d %s", w.Code, w.Body.String())
+	}
+	if gotAssign.OrderID != created.ID {
+		t.Errorf("assign orderId = %q, want the order's id", gotAssign.OrderID)
+	}
+	if gotAssign.ClusterName != "" {
+		t.Errorf("assign clusterName = %q, want empty (clusterless until the build)", gotAssign.ClusterName)
+	}
+}
