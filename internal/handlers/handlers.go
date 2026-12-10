@@ -239,8 +239,6 @@ func (h *Handler) payOrder(c *gin.Context) {
 // async webhook path so both settle an order identically. It mutates o.Status on
 // success and returns (httpStatus, err) — (200, nil) when done.
 func (h *Handler) finalizePaidOrder(ctx context.Context, o *store.Order) (int, error) {
-	// ALWAYS assign on pay, even when the order names no cluster.
-	//
 	// proven-by: TestPay_ClusterlessOrderAssignsSubscription
 	cluster := o.ClusterName
 	planCode := o.PlanCode
