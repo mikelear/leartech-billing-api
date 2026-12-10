@@ -359,3 +359,78 @@ func TestPay_PromoGrantFailureFailsOrder(t *testing.T) {
 		t.Errorf("order status = %q, want failed", updated.Status)
 	}
 }
+
+// TestPay_ClusterlessOrderAssignsSubscription proves a NEW purchase (no cluster
+// name) still mints its subscription at pay — the credit that "Add a cluster"
+// later consumes. The order carries its id, so bind can find it.
+func TestPay_ClusterlessOrderAssignsSubscription(t *testing.T) {
+	var gotAssign subscription.AssignRequest
+	h := New(store.NewFake(), payments.NewMock(), stubSubs{assign: func(r subscription.AssignRequest) error {
+		gotAssign = r
+		return nil
+	}}, nil)
+	r := testRouter(h, "tenant-1", "user-1")
+
+	body, _ := json.Marshal(map[string]string{"planCode": "payg"})
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/orders", bytes.NewReader(body)))
+	var created store.Order
+	_ = json.Unmarshal(w.Body.Bytes(), &created)
+
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/orders/"+created.ID+"/pay", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("pay = %d %s", w.Code, w.Body.String())
+	}
+	if gotAssign.OrderID != created.ID {
+		t.Errorf("assign orderId = %q, want the order's id", gotAssign.OrderID)
+	}
+	if gotAssign.ClusterName != "" {
+		t.Errorf("assign clusterName = %q, want empty (clusterless until the build)", gotAssign.ClusterName)
+	}
+}
+
+// TestPay_PromoPlanHintOverridesAssignPlan proves a valid promo carrying a
+// planCode assigns THAT plan, and an errored validation falls back to the order's
+// plan without failing the pay.
+func TestPay_PromoPlanHintOverridesAssignPlan(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		validate func(subscription.ValidatePromoRequest) (*subscription.PromoGrant, error)
+		wantPlan string
+	}{
+		{"promo names the plan", func(subscription.ValidatePromoRequest) (*subscription.PromoGrant, error) {
+			return &subscription.PromoGrant{PlanCode: "enterprise"}, nil
+		}, "enterprise"},
+		{"validation error falls back", func() func(subscription.ValidatePromoRequest) (*subscription.PromoGrant, error) {
+			calls := 0
+			return func(subscription.ValidatePromoRequest) (*subscription.PromoGrant, error) {
+				calls++
+				if calls == 1 {
+					return &subscription.PromoGrant{}, nil // create-time: valid
+				}
+				return nil, errors.New("down") // pay-time: unavailable
+			}
+		}(), "payg"},
+	} {
+		var gotPlan string
+		h := New(store.NewFake(), payments.NewMock(), stubSubs{
+			validate: tc.validate,
+			assign:   func(r subscription.AssignRequest) error { gotPlan = r.PlanCode; return nil },
+		}, nil)
+		r := testRouter(h, "tenant-1", "user-1")
+		body, _ := json.Marshal(map[string]string{"planCode": "payg", "promoCode": "SOME-CODE"})
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/orders", bytes.NewReader(body)))
+		var created store.Order
+		_ = json.Unmarshal(w.Body.Bytes(), &created)
+		w = httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/orders/"+created.ID+"/pay", nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: pay = %d %s", tc.name, w.Code, w.Body.String())
+		}
+		if gotPlan != tc.wantPlan {
+			t.Errorf("%s: assigned plan = %q, want %q", tc.name, gotPlan, tc.wantPlan)
+		}
+	}
+}
