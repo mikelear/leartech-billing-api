@@ -252,7 +252,8 @@ func (h *Handler) finalizePaidOrder(ctx context.Context, o *store.Order) (int, e
 		}
 	}
 	if err := h.subs.AssignPlan(ctx, subscription.AssignRequest{
-		TenantID: o.TenantID, ClusterName: cluster, PlanCode: planCode, Source: "self_serve", OrderID: o.ID,
+		TenantID: o.TenantID, ClusterName: cluster, PlanCode: planCode, Source: "self_serve",
+		OrderID: o.ID, PromoCode: o.PromoCode,
 	}); err != nil {
 		logIfErr(h.store.SetOrderStatus(ctx, o.ID, store.OrderFailed), "mark order failed", o.ID)
 		log.Error().Err(err).Str("order", o.ID).Msg("billing: assign_plan failed; order left failed")

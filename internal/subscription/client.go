@@ -25,6 +25,7 @@ type AssignRequest struct {
 	PlanCode    string `json:"planCode"`
 	Source      string `json:"source"`
 	OrderID     string `json:"orderId"`
+	PromoCode   string `json:"promoCode"`
 }
 
 // GrantPromoRequest applies a promotion to a tenant's cluster subscription.

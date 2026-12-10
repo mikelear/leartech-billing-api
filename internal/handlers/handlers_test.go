@@ -434,3 +434,27 @@ func TestPay_PromoPlanHintOverridesAssignPlan(t *testing.T) {
 		}
 	}
 }
+
+// TestPay_ClusterlessOrderPassesPromoCode proves the assign carries the promo code
+// so the subscription row can render the Promo flag.
+func TestPay_ClusterlessOrderPassesPromoCode(t *testing.T) {
+	var gotAssign subscription.AssignRequest
+	h := New(store.NewFake(), payments.NewMock(), stubSubs{assign: func(r subscription.AssignRequest) error {
+		gotAssign = r
+		return nil
+	}}, nil)
+	r := testRouter(h, "tenant-1", "user-1")
+	body, _ := json.Marshal(map[string]string{"planCode": "payg", "promoCode": "SOME-CODE"})
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/orders", bytes.NewReader(body)))
+	var created store.Order
+	_ = json.Unmarshal(w.Body.Bytes(), &created)
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/orders/"+created.ID+"/pay", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("pay = %d %s", w.Code, w.Body.String())
+	}
+	if gotAssign.PromoCode != "SOME-CODE" {
+		t.Errorf("assign promoCode = %q", gotAssign.PromoCode)
+	}
+}
