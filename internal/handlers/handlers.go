@@ -259,7 +259,8 @@ func (h *Handler) finalizePaidOrder(ctx context.Context, o *store.Order) (int, e
 		log.Error().Err(err).Str("order", o.ID).Msg("billing: assign_plan failed; order left failed")
 		return http.StatusBadGateway, fmt.Errorf("entitlement failed")
 	}
-	if o.PromoCode != "" && o.ClusterName != "" {
+	// proven-by: TestPay_ClusterlessOrderGrantsPromo
+	if o.PromoCode != "" {
 		if err := h.subs.GrantPromo(ctx, subscription.GrantPromoRequest{
 			TenantID: o.TenantID, UserID: o.CreatedBy, ClusterName: o.ClusterName,
 			Code: o.PromoCode, OrderID: o.ID,

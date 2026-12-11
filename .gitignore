@@ -3,3 +3,4 @@
 .leartech-go.mk
 
 charts/*/charts/*.tgz
+end2end/results.json
