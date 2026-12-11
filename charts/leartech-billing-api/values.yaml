@@ -1,31 +1,25 @@
 nameOverride: ""
 fullnameOverride: ""
-
 image:
-  repository: ""  # set by release.yaml promote-changelog step
-  tag: ""         # set by release.yaml promote-changelog step
+  repository: "us-central1-docker.pkg.dev/product-first/oci/leartech-billing-api"
+  tag: "0.0.17"
   pullPolicy: IfNotPresent
-
 replicaCount: 2
-
 serviceAccount:
   # RBAC (see rbac.yaml) — running as the namespace's `default` SA
   create: true
   name: ""
   annotations: {}
-
 service:
   name: leartech-billing-api
   type: ClusterIP
   port: 8080
   externalPort: 8080
-
 # Ingress annotations + overrides (domain comes from jxRequirements)
 ingress:
   annotations: {}
   pathType: ImplementationSpecific
   labels: {}
-
 # jxRequirements — auto-populated from jx-values.yaml per cluster/env.
 jxRequirements:
   ingress:
@@ -40,27 +34,22 @@ jxRequirements:
       enabled: false
       production: false
       secretName: ""
-
 knativeDeploy: false
-
 # Runtime config — mostly injected as env vars in the Deployment.
 config:
-  cluster: ""  # "gcp" | "az" — set from .Values.global or env-specific
+  cluster: "" # "gcp" | "az" — set from .Values.global or env-specific
   logLevel: info
   # logFormat toggles the log encoder. `json` (default in-cluster) emits
   logFormat: json
-
 # OpenTelemetry traces — emitted via OTLP HTTP to the cluster's Tempo.
 tracing:
   enabled: true
   endpoint: tempo.jx-observability:4318
-
 # RBAC — billing-api needs no special RBAC beyond a service account.
 rbac:
   create: false
   rules: []
   clusterRules: []
-
 # Auth — the inbound bearer + audience config sourced from
 auth:
   # Extra audiences additively accepted (the public MCP host). The scope check is
@@ -68,35 +57,27 @@ auth:
   # There is NO enabled/required toggle, deliberately.
 
   audience: leartech-billing-service
-
   # The Hydra ISSUER, rendered as LEARTECH_AUTH_ISSUER. PUBLIC,
   serverUrl: ""
-
 # CORS — cross-origin browser access to /health, /docs, /openapi.json
 
-  # NO clientId / secretName. billing-api's inbound leg is a pure OAuth2 resource server:
+# NO clientId / secretName. billing-api's inbound leg is a pure OAuth2 resource server:
 cors:
   allowedOrigins: []
-
 # Optional GitHub bot token — retained from the scaffold for the CORS
 probes:
   liveness: {}
   readiness: {}
   startup: {}
-
-resources: {}  # library defaults apply if empty
-
+resources: {} # library defaults apply if empty
 podAnnotations: {}
-
 nodeSelector: {}
 tolerations: []
 affinity: {}
-
 # Database — Postgres DSN synced by ESO. Empty secretName = DB-less preview/dev.
 database:
   secretName: ""
   secretKey: DATABASE_URL
-
 # Subscription-api s2s — on a paid order billing-api calls assign_plan. All OFF by
 subscription:
   clientSecretName: ""
@@ -105,20 +86,17 @@ subscription:
   hydraPublicUrl: ""
   apiUrl: ""
   apiAudience: leartech-subscription-service
-
 # Maestro announce — billing-api emits billing.order.paid. Reuses the subscription
 # s2s creds (same Hydra client). Empty baseURL = no event emitted (orders complete).
 maestro:
   baseURL: ""
   audience: leartech-maestro-service
-
 # Schema migrations — the goose post-install/post-upgrade Job that applies
 migrations:
   enabled: false
   image:
     repository: ghcr.io/kukymbr/goose-docker
     tag: "3.28.0"
-
 maestro-event-registration:
   enabled: false
   name: leartech-billing-api
@@ -126,13 +104,12 @@ maestro-event-registration:
   authentication:
     strategy: internal
   produces:
-    - name: billing.order.paid
-      annotationKeys:
-        - tenant
-        - order_id
-        - cluster_name
-        - plan_code
-
+  - name: billing.order.paid
+    annotationKeys:
+    - tenant
+    - order_id
+    - cluster_name
+    - plan_code
 # Payment provider (PSP). Default "mock" accepts any authenticated charge (preview +
 # dev). "stripe" takes real payment via a Stripe PaymentIntent, confirmed on the
 # signed webhook. The Stripe keys are kept out of values; they are synced from the
@@ -141,6 +118,6 @@ maestro-event-registration:
 payment:
   provider: mock
   stripe:
-    secretName: ""          # ExternalSecret name holding the Stripe keys; empty = no stripe
-    secretKey: secret-key   # the key within that secret for the Stripe SECRET key
-    webhookSecretKey: webhook-secret  # the key within that secret for the webhook signing secret
+    secretName: "" # ExternalSecret name holding the Stripe keys; empty = no stripe
+    secretKey: secret-key # the key within that secret for the Stripe SECRET key
+    webhookSecretKey: webhook-secret # the key within that secret for the webhook signing secret
