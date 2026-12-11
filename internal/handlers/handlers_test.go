@@ -458,3 +458,39 @@ func TestPay_ClusterlessOrderPassesPromoCode(t *testing.T) {
 		t.Errorf("assign promoCode = %q", gotAssign.PromoCode)
 	}
 }
+
+// TestPay_ClusterlessOrderGrantsPromo proves a clusterless order's pay still
+// grants the promo (recording the redemption) — the single-use rule; without
+// it the same code mints unlimited free orders.
+func TestPay_ClusterlessOrderGrantsPromo(t *testing.T) {
+	var grantCalls int
+	var gotGrant subscription.GrantPromoRequest
+	h := New(store.NewFake(), payments.NewMock(), stubSubs{
+		validate: func(subscription.ValidatePromoRequest) (*subscription.PromoGrant, error) {
+			return &subscription.PromoGrant{}, nil
+		},
+		assign: func(subscription.AssignRequest) error { return nil },
+		grant: func(r subscription.GrantPromoRequest) error {
+			grantCalls++
+			gotGrant = r
+			return nil
+		},
+	}, nil)
+	r := testRouter(h, "tenant-1", "user-1")
+	body, _ := json.Marshal(map[string]string{"planCode": "payg", "promoCode": "SOME-CODE"})
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/orders", bytes.NewReader(body)))
+	var created store.Order
+	_ = json.Unmarshal(w.Body.Bytes(), &created)
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/v1/orders/"+created.ID+"/pay", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("pay = %d %s", w.Code, w.Body.String())
+	}
+	if grantCalls != 1 {
+		t.Fatalf("grant calls = %d, want 1 (the redemption)", grantCalls)
+	}
+	if gotGrant.OrderID != created.ID || gotGrant.ClusterName != "" {
+		t.Errorf("grant = %+v", gotGrant)
+	}
+}
