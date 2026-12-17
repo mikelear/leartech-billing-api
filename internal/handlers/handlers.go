@@ -446,8 +446,6 @@ func logIfErr(err error, what, orderID string) {
 	}
 }
 
-// planAmountMicros is the preview price list. Enterprise is quoted ("contact
-// sales"), so it has no self-serve amount here; payg is £150/mo.
 // RegisterGated mounts the routes with read/write gates. GETs take readGate
 // (read|write); mutations take writeGate (write).
 func (h *Handler) RegisterGated(r *gin.RouterGroup, readGate, writeGate gin.HandlerFunc) {
