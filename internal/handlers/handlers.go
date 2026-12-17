@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/rs/zerolog/log"
@@ -106,6 +107,11 @@ type createOrderReq struct {
 	// cluster's plan, where it identifies the subscription to update.
 	ClusterName string `json:"clusterName"`
 	PromoCode   string `json:"promoCode"`
+	// Features are the add-on codes bought with this cluster — from the catalogue
+	// subscription-api serves. Each has to exist there, and each one's price is added to
+	// the order's amount.
+	// proven-by: TestOrder_UnknownFeatureIsRejected
+	Features []string `json:"features"`
 }
 
 // createOrder starts a cluster purchase for the caller's tenant. One order per
@@ -136,7 +142,12 @@ func (h *Handler) createOrder(c *gin.Context) {
 			return
 		}
 	}
-	amount := planAmountMicros(req.PlanCode)
+	features, price, status, ferr := h.priceOrder(ctx, req)
+	if ferr != nil {
+		c.JSON(status, gin.H{"error": ferr.Error()})
+		return
+	}
+	amount := price
 	if req.PromoCode != "" {
 		// Only a code subscription-api VALIDATES may zero the amount — the caller's
 		// word is not money. An invalid code answers 409 with the machine reason.
@@ -164,12 +175,70 @@ func (h *Handler) createOrder(c *gin.Context) {
 		AmountMicros: amount,
 		Currency:     "GBP",
 		PromoCode:    req.PromoCode,
+		Features:     features,
 	}
 	if err := h.store.CreateOrder(ctx, o); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "create order"})
 		return
 	}
 	c.JSON(http.StatusCreated, o)
+}
+
+// priceOrder resolves what this order COSTS and which add-ons it buys.
+//
+// THE PRICE COMES FROM THE PLAN ROW, not a switch here: a plan's price lives in
+// subscription-api's plans table (GET /api/v1/plans/:code) because that row is what the
+// subscribe screen renders — a local copy was a second spelling of the same number.
+// Each add-on's price is added from the catalogue (GET /api/v1/features); a code the
+// catalogue does not know is refused rather than priced at zero.
+//
+// subscription-api unreachable is a 502, as the promotion check is: refusing beats
+// guessing a £0 order.
+func (h *Handler) priceOrder(ctx context.Context, req createOrderReq) ([]string, int64, int, error) {
+	plan, err := h.subs.GetPlan(ctx, req.PlanCode)
+	if errors.Is(err, subscription.ErrPlanNotFound) {
+		return nil, 0, http.StatusBadRequest, fmt.Errorf("unknown planCode %q", req.PlanCode)
+	}
+	if err != nil {
+		return nil, 0, http.StatusServiceUnavailable, fmt.Errorf("plan pricing unavailable")
+	}
+	amount := plan.PriceMicros
+	features := normalizeFeatures(req.Features)
+	if len(features) == 0 {
+		return nil, amount, http.StatusOK, nil
+	}
+	catalogue, err := h.subs.ListFeatures(ctx)
+	if err != nil {
+		return nil, 0, http.StatusServiceUnavailable, fmt.Errorf("feature catalogue unavailable")
+	}
+	byCode := make(map[string]subscription.Feature, len(catalogue))
+	for _, f := range catalogue {
+		byCode[f.Code] = f
+	}
+	for _, code := range features {
+		f, ok := byCode[code]
+		if !ok {
+			return nil, 0, http.StatusBadRequest, fmt.Errorf("unknown feature %q", code)
+		}
+		amount += f.PriceMicros
+	}
+	return features, amount, http.StatusOK, nil
+}
+
+// normalizeFeatures trims, lower-cases and de-duplicates the requested add-on codes, in
+// the order they were asked for — one order line per add-on, not per time it was said.
+func normalizeFeatures(in []string) []string {
+	seen := make(map[string]bool, len(in))
+	out := make([]string, 0, len(in))
+	for _, raw := range in {
+		code := strings.ToLower(strings.TrimSpace(raw))
+		if code == "" || seen[code] {
+			continue
+		}
+		seen[code] = true
+		out = append(out, code)
+	}
+	return out
 }
 
 // payOrder takes payment for an order and, on success, calls subscription-api to
@@ -274,6 +343,21 @@ func (h *Handler) finalizePaidOrder(ctx context.Context, o *store.Order) (int, e
 		}
 	}
 
+	// The add-ons the order bought are granted to the subscription the same way the
+	// promotion is — by ORDER id, because a new purchase's subscription is clusterless
+	// until setup. A failure fails the order, as a failed promo grant does: a paid order
+	// whose add-ons did not arrive is a cluster sold a capability it does not have.
+	// proven-by: TestPay_FeatureGrantFailureFailsOrder
+	for _, code := range o.Features {
+		if err := h.subs.GrantFeature(ctx, subscription.GrantFeatureRequest{
+			TenantID: o.TenantID, OrderID: o.ID, ClusterName: o.ClusterName, Code: code, GrantedBy: o.ID,
+		}); err != nil {
+			logIfErr(h.store.SetOrderStatus(ctx, o.ID, store.OrderFailed), "mark order failed", o.ID)
+			log.Error().Err(err).Str("order", o.ID).Str("feature", code).Msg("billing: grant_feature failed; order failed")
+			return http.StatusBadGateway, fmt.Errorf("add-on could not be applied")
+		}
+	}
+
 	if err := h.store.SetOrderStatus(ctx, o.ID, store.OrderPaid); err != nil {
 		log.Error().Err(err).Str("order", o.ID).Msg("billing: charged + assigned but failed to mark order paid")
 		return http.StatusInternalServerError, fmt.Errorf("order paid but status write failed")
@@ -364,15 +448,6 @@ func logIfErr(err error, what, orderID string) {
 
 // planAmountMicros is the preview price list. Enterprise is quoted ("contact
 // sales"), so it has no self-serve amount here; payg is £150/mo.
-func planAmountMicros(code string) int64 {
-	switch code {
-	case "payg":
-		return 150_000_000
-	default:
-		return 0
-	}
-}
-
 // RegisterGated mounts the routes with read/write gates. GETs take readGate
 // (read|write); mutations take writeGate (write).
 func (h *Handler) RegisterGated(r *gin.RouterGroup, readGate, writeGate gin.HandlerFunc) {

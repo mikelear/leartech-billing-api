@@ -32,6 +32,13 @@ func (failSubs) GrantPromo(context.Context, subscription.GrantPromoRequest) erro
 func (failSubs) ValidatePromo(context.Context, subscription.ValidatePromoRequest) (*subscription.PromoGrant, error) {
 	return &subscription.PromoGrant{}, nil
 }
+func (failSubs) ListFeatures(ctx context.Context) ([]subscription.Feature, error) {
+	return subscription.Noop{}.ListFeatures(ctx)
+}
+func (failSubs) GetPlan(ctx context.Context, code string) (*subscription.Plan, error) {
+	return subscription.Noop{}.GetPlan(ctx, code)
+}
+func (failSubs) GrantFeature(context.Context, subscription.GrantFeatureRequest) error { return nil }
 
 func createPaygOrder(t *testing.T, h *Handler) store.Order {
 	t.Helper()

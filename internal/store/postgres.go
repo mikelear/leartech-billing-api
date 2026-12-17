@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -30,14 +31,18 @@ func NewPostgresStore(ctx context.Context, dsn string) (*PostgresStore, error) {
 // Close releases the pool.
 func (s *PostgresStore) Close() { s.pool.Close() }
 
-const orderCols = `id,tenant_id,created_by,plan_code,cluster_name,region,status,amount_micros,currency,promo_code,created_at,updated_at`
+const orderCols = `id,tenant_id,created_by,plan_code,cluster_name,region,status,amount_micros,currency,promo_code,features,created_at,updated_at`
 
 func scanOrder(row pgx.Row) (*Order, error) {
 	var o Order
+	var features []byte
 	err := row.Scan(&o.ID, &o.TenantID, &o.CreatedBy, &o.PlanCode, &o.ClusterName, &o.Region,
-		&o.Status, &o.AmountMicros, &o.Currency, &o.PromoCode, &o.CreatedAt, &o.UpdatedAt)
+		&o.Status, &o.AmountMicros, &o.Currency, &o.PromoCode, &features, &o.CreatedAt, &o.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
+	}
+	if err == nil && len(features) > 0 {
+		_ = json.Unmarshal(features, &o.Features) // the column is JSONB; [] on a failed decode is honest
 	}
 	return &o, err
 }
@@ -72,10 +77,18 @@ func (s *PostgresStore) GetOrderByCluster(ctx context.Context, tenantID, cluster
 
 // CreateOrder implements Store.
 func (s *PostgresStore) CreateOrder(ctx context.Context, o *Order) error {
+	features := o.Features
+	if features == nil {
+		features = []string{}
+	}
+	raw, err := json.Marshal(features)
+	if err != nil {
+		return err
+	}
 	return s.pool.QueryRow(ctx,
-		`INSERT INTO orders (tenant_id,created_by,plan_code,cluster_name,region,status,amount_micros,currency,promo_code)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,created_at,updated_at`,
-		o.TenantID, o.CreatedBy, o.PlanCode, o.ClusterName, o.Region, o.Status, o.AmountMicros, o.Currency, o.PromoCode,
+		`INSERT INTO orders (tenant_id,created_by,plan_code,cluster_name,region,status,amount_micros,currency,promo_code,features)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id,created_at,updated_at`,
+		o.TenantID, o.CreatedBy, o.PlanCode, o.ClusterName, o.Region, o.Status, o.AmountMicros, o.Currency, o.PromoCode, raw,
 	).Scan(&o.ID, &o.CreatedAt, &o.UpdatedAt)
 }
 
