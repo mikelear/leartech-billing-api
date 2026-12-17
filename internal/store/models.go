@@ -9,18 +9,21 @@ import "time"
 
 // Order is one cluster purchase. One order == one cluster == one subscription.
 type Order struct {
-	ID           string    `json:"id"`
-	TenantID     string    `json:"tenantId"`
-	CreatedBy    string    `json:"createdBy"`
-	PlanCode     string    `json:"planCode"`
-	ClusterName  string    `json:"clusterName"`
-	Region       string    `json:"region"`
-	Status       string    `json:"status"`
-	AmountMicros int64     `json:"amountMicros"`
-	Currency     string    `json:"currency"`
-	PromoCode    string    `json:"promoCode,omitempty"`
-	CreatedAt    time.Time `json:"createdAt"`
-	UpdatedAt    time.Time `json:"updatedAt"`
+	ID           string `json:"id"`
+	TenantID     string `json:"tenantId"`
+	CreatedBy    string `json:"createdBy"`
+	PlanCode     string `json:"planCode"`
+	ClusterName  string `json:"clusterName"`
+	Region       string `json:"region"`
+	Status       string `json:"status"`
+	AmountMicros int64  `json:"amountMicros"`
+	Currency     string `json:"currency"`
+	PromoCode    string `json:"promoCode,omitempty"`
+	// Features are the add-on codes bought with this cluster (the catalogue lives in
+	// subscription-api). They are granted to the subscription when the order is PAID.
+	Features  []string  `json:"features,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 // Order status values.

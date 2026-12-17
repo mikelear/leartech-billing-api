@@ -271,9 +271,14 @@ func TestStripeWebhook_NoProvider404(t *testing.T) {
 
 // stubSubs lets a test decide per-call what subscription-api answers.
 type stubSubs struct {
-	assign   func(subscription.AssignRequest) error
-	grant    func(subscription.GrantPromoRequest) error
-	validate func(subscription.ValidatePromoRequest) (*subscription.PromoGrant, error)
+	assign       func(subscription.AssignRequest) error
+	grant        func(subscription.GrantPromoRequest) error
+	validate     func(subscription.ValidatePromoRequest) (*subscription.PromoGrant, error)
+	features     func() ([]subscription.Feature, error)
+	plan         func(code string) (*subscription.Plan, error)
+	grantFeature func(subscription.GrantFeatureRequest) error
+	// granted records every GrantFeature call, so a test can say what was granted.
+	granted *[]subscription.GrantFeatureRequest
 }
 
 func (s stubSubs) AssignPlan(_ context.Context, r subscription.AssignRequest) error {
@@ -293,6 +298,32 @@ func (s stubSubs) ValidatePromo(_ context.Context, r subscription.ValidatePromoR
 		return &subscription.PromoGrant{}, nil
 	}
 	return s.validate(r)
+}
+
+// The catalogue and the plan price default to the Noop's — the seeded plans and the
+// blockchain add-on — so a test that is not about pricing keeps working unchanged.
+func (s stubSubs) ListFeatures(ctx context.Context) ([]subscription.Feature, error) {
+	if s.features == nil {
+		return subscription.Noop{}.ListFeatures(ctx)
+	}
+	return s.features()
+}
+
+func (s stubSubs) GetPlan(ctx context.Context, code string) (*subscription.Plan, error) {
+	if s.plan == nil {
+		return subscription.Noop{}.GetPlan(ctx, code)
+	}
+	return s.plan(code)
+}
+
+func (s stubSubs) GrantFeature(_ context.Context, r subscription.GrantFeatureRequest) error {
+	if s.granted != nil {
+		*s.granted = append(*s.granted, r)
+	}
+	if s.grantFeature == nil {
+		return nil
+	}
+	return s.grantFeature(r)
 }
 
 // TestOrder_InvalidPromoIsRejectedWithReason proves an order naming a code that

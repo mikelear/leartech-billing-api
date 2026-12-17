@@ -97,3 +97,101 @@ func TestHTTPClient_ValidatePromoMapsReason(t *testing.T) {
 		t.Fatalf("grant = %+v err = %v", g, err)
 	}
 }
+
+// ListFeatures GETs the catalogue — the add-ons an order may buy and what they cost.
+//
+// proven-by: TestHTTPClient_ListFeatures
+func TestHTTPClient_ListFeatures(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/features" {
+			t.Errorf("path = %s", r.URL.Path)
+		}
+		if r.Header.Get("Authorization") != "Bearer s2s-token" {
+			t.Errorf("no s2s token attached")
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"items": []map[string]any{
+			{"code": "blockchain", "name": "EVM blockchain network", "priceMicros": 400_000_000},
+		}})
+	}))
+	defer srv.Close()
+	c := &HTTPClient{BaseURL: srv.URL, HTTP: srv.Client(), Auth: &stubAuth{}}
+	fs, err := c.ListFeatures(context.Background())
+	if err != nil {
+		t.Fatalf("ListFeatures: %v", err)
+	}
+	if len(fs) != 1 || fs[0].Code != "blockchain" || fs[0].PriceMicros != 400_000_000 {
+		t.Errorf("features = %+v", fs)
+	}
+}
+
+// GetPlan reads the plan ROW: its price, and 404 as ErrPlanNotFound (the caller's
+// mistake, not an outage).
+//
+// proven-by: TestHTTPClient_GetPlan
+func TestHTTPClient_GetPlan(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/plans/payg":
+			_ = json.NewEncoder(w).Encode(Plan{Code: "payg", PriceMicros: 150_000_000})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	c := &HTTPClient{BaseURL: srv.URL, HTTP: srv.Client()}
+	p, err := c.GetPlan(context.Background(), "payg")
+	if err != nil || p == nil || p.PriceMicros != 150_000_000 {
+		t.Fatalf("plan = %+v err = %v", p, err)
+	}
+	if _, err := c.GetPlan(context.Background(), "nope"); !errors.Is(err, ErrPlanNotFound) {
+		t.Errorf("unknown plan err = %v, want ErrPlanNotFound", err)
+	}
+}
+
+// GrantFeature POSTs the grant to /api/v1/features/grant with the order id, which is
+// what finds a clusterless subscription.
+//
+// proven-by: TestHTTPClient_GrantFeature
+func TestHTTPClient_GrantFeature(t *testing.T) {
+	var got GrantFeatureRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/features/grant" {
+			t.Errorf("path = %s", r.URL.Path)
+		}
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer srv.Close()
+	c := &HTTPClient{BaseURL: srv.URL, HTTP: srv.Client(), Auth: &stubAuth{}}
+	err := c.GrantFeature(context.Background(), GrantFeatureRequest{
+		TenantID: "t", OrderID: "o1", Code: "blockchain", GrantedBy: "o1",
+	})
+	if err != nil {
+		t.Fatalf("GrantFeature: %v", err)
+	}
+	if got.Code != "blockchain" || got.OrderID != "o1" || got.TenantID != "t" {
+		t.Errorf("posted = %+v", got)
+	}
+}
+
+// Noop answers the catalogue and the seeded plan prices so a preview shows the same
+// add-on flow with no subscription-api behind it; an unknown plan is still not found.
+//
+// proven-by: TestNoop_FeaturesAndPlans
+func TestNoop_FeaturesAndPlans(t *testing.T) {
+	var n Noop
+	fs, err := n.ListFeatures(context.Background())
+	if err != nil || len(fs) == 0 || fs[0].Code != "blockchain" {
+		t.Fatalf("Noop.ListFeatures = %+v, %v", fs, err)
+	}
+	p, err := n.GetPlan(context.Background(), "payg")
+	if err != nil || p.PriceMicros != 150_000_000 {
+		t.Fatalf("Noop.GetPlan(payg) = %+v, %v", p, err)
+	}
+	if _, err := n.GetPlan(context.Background(), "nope"); !errors.Is(err, ErrPlanNotFound) {
+		t.Errorf("Noop.GetPlan(nope) err = %v, want ErrPlanNotFound", err)
+	}
+	if err := n.GrantFeature(context.Background(), GrantFeatureRequest{}); err != nil {
+		t.Errorf("Noop.GrantFeature: %v", err)
+	}
+}
